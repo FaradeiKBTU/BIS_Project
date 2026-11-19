@@ -1,0 +1,91 @@
+<section class="accounts-page take-page">
+  <a class="back-link" routerLink="/tests">
+    ← &nbsp; Back to tests
+  </a>
+  @if (loading){
+  <div class="loading">
+    Preparing your test…
+  </div>
+  }
+  @else if (error && !test) {
+  <div class="notice">
+    {{ error }}<br>
+    <a routerLink="/tests">
+      Return to tests
+    </a>
+  </div>
+  }
+  @else if (result) {
+  <div class="result-card">
+    <span class="result-star">✳</span>
+    <div class="eyebrow">
+      TEST SUBMITTED
+    </div>
+    <h1>
+      That’s a step <em>forward.</em>
+    </h1>
+    <p>
+      {{ test?.title }} is complete. Your score has been recorded.
+    </p>
+    <div class="score-value">
+      {{ result.score }}<small>%</small>
+    </div>
+    <a class="button button-dark" routerLink="/tests">
+      Back to my tests<span>↗</span>
+    </a>
+  </div>
+  }
+  @else if (test) {
+  <div class="take-heading">
+    <div>
+      <div class="eyebrow">
+        <span class="eyebrow-line"></span> TAKE YOUR TIME
+      </div>
+      <h1>
+        {{ test.title }}
+      </h1>
+      <p>
+        {{ test.description }}
+      </p>
+    </div>
+    <div class="take-meta">
+      <span>{{ test.questions.length }} QUESTIONS</span>
+      <span class="countdown" [class.countdown-low]="remainingSeconds <= 60">TIME LEFT {{ formattedTime }}</span>
+    </div>
+  </div>
+  <div class="question-list">
+    @for (question of test.questions; track question.question_id; let i = $index) {
+    <article class="question-card" [id]="'question-' + question.question_id">
+      <div class="question-heading">
+        <span class="question-number">{{ (i + 1).toString().padStart(2, '0') }}</span><span class="question-points">{{ question.points }} point{{ question.points === 1 ? '' : 's' }}</span>
+      </div>
+      <h2>
+        {{ question.question_text }}
+      </h2>
+      @if (question.question_type === 'multiple_choice') {
+      <div class="option-list">
+        @for (option of question.options; track option.option_id) {
+        <label class="option-row" [class.option-selected]="selected[question.question_id] === option.option_id">
+          <input type="radio" [name]="'question-' + question.question_id" [value]="option.option_id" [checked]="selected[question.question_id] === option.option_id" [disabled]="saving || remainingSeconds === 0" (change)="choose(question.question_id, option.option_id)"><span class="option-check"></span><span>{{ option.option_text }}</span>
+        </label>
+        }
+      </div>
+      }
+      @else {<textarea class="answer-textarea" [value]="textAnswers[question.question_id] || ''" [disabled]="saving || remainingSeconds === 0" (input)="writeText(question.question_id, $event)" placeholder="Write your answer here…"></textarea>
+      }
+    </article>
+    }
+  </div>
+  @if (error) {
+  <div class="form-error">
+    {{ error }}
+  </div>
+  }
+  <div class="submit-test-row">
+    <span>Answers are saved automatically. Reloading this page will resume your attempt.</span>
+    <button class="button button-dark" [disabled]="saving" (click)="submit()">
+      {{ saving ? 'Submitting…' : 'Submit test' }} <span>↗</span>
+    </button>
+  </div>
+  }
+</section>

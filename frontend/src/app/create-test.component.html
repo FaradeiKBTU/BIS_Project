@@ -1,0 +1,106 @@
+<section class="accounts-page create-page">
+  <a class="back-link" routerLink="/teacher/tests">
+    ← &nbsp; Back to your tests
+  </a>
+  <div class="create-heading">
+    <div class="eyebrow">
+      <span class="eyebrow-line"></span> BUILD A LEARNING MOMENT
+    </div>
+    <h1>
+      Create a <em>new test.</em>
+    </h1>
+    <p>
+      Set up the test, add questions, and publish it for your students.
+    </p>
+  </div>
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <section class="create-section">
+      <div class="create-section-title">
+        <span>01</span>
+        <div>
+          <h2>
+            The basics
+          </h2>
+          <p>
+            Give your test a name and a little context.
+          </p>
+        </div>
+      </div>
+      <div class="create-fields">
+        <label>
+          Test title<input formControlName="title" placeholder="e.g. Introduction to Biology">
+        </label>
+        <label>
+          Description<textarea formControlName="description" placeholder="What will your students explore?"></textarea>
+        </label>
+        <label>
+          Difficulty
+          <select formControlName="difficulty">
+            <option value="beginner">Beginner</option>
+            <option value="intermediate">Intermediate</option>
+            <option value="advanced">Advanced</option>
+          </select>
+        </label>
+        <label class="time-label">
+          Time limit
+          <div class="time-input">
+            <input type="number" min="1" max="300" formControlName="time_limit_minutes"><span>minutes</span>
+          </div>
+        </label>
+      </div>
+    </section>
+    <section class="create-section">
+      <div class="create-section-title">
+        <span>02</span>
+        <div>
+          <h2>
+            Questions
+          </h2>
+          <p>
+            Add multiple-choice questions. Each question is worth one point.
+          </p>
+        </div>
+      </div>
+      <div formArrayName="questions" class="create-question-list">
+        @for (group of questions.controls; track $index; let i = $index) {
+        <article class="create-question" [formGroupName]="i">
+          <div class="create-question-top">
+            <span>QUESTION{{ (i + 1).toString().padStart(2, '0') }}</span> @if (questions.length > 1){
+            <button type="button" class="remove-question" (click)="removeQuestion(i)">
+              Remove ×
+            </button>
+            }
+          </div>
+          <label>
+            Question text<textarea formControlName="text" placeholder="Write your question…"></textarea>
+          </label>
+          <div class="answers-label">
+            ANSWER OPTIONS <small>Select the circle next to the correct answer.</small>
+          </div>
+          <div class="create-options" formArrayName="options">
+            @for (option of optionControls(i).controls; track $index; let j = $index) {
+            <label class="create-option" [formGroupName]="j">
+              <input type="radio" [name]="'correct-' + i" [checked]="correctIndex(i) === j" (change)="setCorrect(i, j)"><input class="option-input" formControlName="text" [placeholder]="'Answer option ' + (j + 1)">
+            </label>
+            }
+          </div>
+        </article>
+        }
+      </div>
+      <button class="add-question" type="button" (click)="addQuestion()">
+        ＋ &nbsp; Add another question
+      </button>
+    </section>
+    @if (error) {
+    <div class="notice">
+      {{ error }}
+    </div>
+    }
+    <div class="create-submit">
+      <span>Publishing makes this test available to students.</span>
+      <button class="button button-dark" type="submit" [disabled]="form.invalid || saving">
+        {{ saving ? 'Publishing…' : 'Publish test' }} <span>↗</span>
+      </button>
+    </div>
+  </form>
+</section>

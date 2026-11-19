@@ -1,0 +1,56 @@
+import { Component, inject, OnInit } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { AuthService, Attempt, TestItem } from './auth.service';
+@Component({
+    selector: 'app-tests',
+    standalone: true,
+    imports: [RouterLink],
+    templateUrl: './tests.component.html',
+    styleUrl: './tests.component.css',
+})
+export class TestsComponent implements OnInit {
+    private readonly auth = inject(AuthService);
+    readonly isTeacher = this.auth.user?.role === 'teacher';
+    tests: TestItem[] = [];
+    completed = new Set<number>();
+    proficiencyLevel = this.auth.user?.proficiency_level ?? 'unknown';
+    loading = true;
+    error = '';
+    ngOnInit(): void {
+        if (!this.isTeacher) {
+            this.auth.currentAccount().subscribe({
+                next: (account) => this.proficiencyLevel = account.proficiency_level,
+                error: () => { },
+            });
+        }
+        this.auth.tests().subscribe({
+            next: (tests) => {
+                this.tests = tests;
+                this.loading = false;
+                if (!this.isTeacher) {
+                    this.auth.myAttempts().subscribe({
+                        next: (attempts) => {
+                            this.completed = new Set(attempts
+                                .filter((attempt: Attempt) => attempt.status === 'submitted')
+                                .map((attempt: Attempt) => attempt.test));
+                        },
+                        error: () => { },
+                    });
+                }
+            },
+            error: (response) => {
+                this.error =
+                    response.error?.detail ||
+                        'We could not load the tests. Please refresh and try again.';
+                this.loading = false;
+            },
+        });
+    }
+    isComplete(testId: number): boolean {
+        return this.completed.has(testId);
+    }
+
+    get proficiencyLabel(): string {
+        return ({ unknown: 'Not assessed', beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' } as const)[this.proficiencyLevel];
+    }
+}

@@ -1,0 +1,90 @@
+<section class="accounts-page">
+  <div class="accounts-heading">
+    <div>
+      <div class="eyebrow">
+        <span class="eyebrow-line"></span> YOUR SPACE
+      </div>
+      <h1>
+        A little more <em>you.</em>
+      </h1>
+      <p class="accounts-intro">
+        Your learning, your way. Here's the space you're growing in.
+      </p>
+    </div>
+    <span class="account-count">{{ accounts.length ? (accounts.length + ' MEMBERS') : 'YOUR ACCOUNT' }}</span>
+  </div>
+  @if (error) {
+  <div class="notice">
+    {{ error }}
+  </div>
+  }
+  @else if (loading) {
+  <div class="loading">
+    Loading your space…
+  </div>
+  }
+  @else if (me) {
+  <article class="profile-card">
+    <div class="profile-cover">
+      <span class="cover-mark">b.</span><span class="cover-note">A SPACE TO KEEP GROWING &nbsp; ✳</span>
+    </div>
+    <div class="profile-main">
+      <div class="profile-avatar">
+        {{ initials(me) }}
+      </div>
+      <div class="profile-details">
+        <span class="profile-role">{{ me.role }} ACCOUNT</span>
+        <h2>
+          {{ name(me) }}
+        </h2>
+        <p>
+          &#64;{{ me.username }} &nbsp;·&nbsp;{{ me.email }}
+        </p>
+      </div>
+      <div class="profile-status">
+        <span class="status-dot"></span> Active member
+      </div>
+    </div>
+    <div class="account-actions">
+      <a class="button button-quiet" routerLink="/account/change-password">Change password <span>↗</span></a>
+    </div>
+    <div class="profile-bottom">
+      <div>
+        <span class="detail-label">ACCOUNT NUMBER</span><b>#{{ me.user_id.toString().padStart(4, '0') }}</b>
+      </div>
+      <div>
+        <span class="detail-label">YOUR ROLE</span><b>{{ me.role === 'teacher' ? 'Teacher & guide' : 'Curious learner' }}</b>
+      </div>
+      <div>
+        <span class="detail-label">HERE TO</span><b>Learn something new ✳</b>
+      </div>
+    </div>
+  </article>
+  @if (me.role === 'teacher') {
+  <div class="members-heading">
+    <div>
+      <div class="eyebrow">
+        <span class="eyebrow-line"></span> THE COMMUNITY
+      </div>
+      <h2>
+        People learning <em>together.</em>
+      </h2>
+    </div>
+    <span>{{ accounts.length }} ACCOUNTS</span>
+  </div>
+  <div class="members-list">
+    @for (account of accounts; track account.user_id) {
+    <div class="member-row">
+      <span class="member-avatar" [class.teacher-avatar]="account.role === 'teacher'">{{ initials(account) }}</span><span class="member-name"><b>{{ name(account) }}</b><small>&#64;{{ account.username }} &nbsp;·&nbsp;{{ account.email }}</small></span><span class="member-role">{{ account.role }}</span><span class="member-id">#{{ account.user_id.toString().padStart(4, '0') }}</span>
+    </div>
+    }
+  </div>
+  }
+  }
+  <div class="accounts-note">
+    <span>✳</span>
+    <p>
+      Good things grow with time. This is just the beginning.
+    </p>
+  </div>
+</section>

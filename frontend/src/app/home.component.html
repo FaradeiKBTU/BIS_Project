@@ -1,0 +1,121 @@
+<section class="hero">
+  <div class="hero-copy">
+    <div class="eyebrow">
+      <span class="eyebrow-line"></span> ONLINE TESTING, REIMAGINED
+    </div>
+    <h1>
+      Make room for<br>what <em>you can do.</em>
+    </h1>
+    <p class="hero-description">
+      A thoughtful space to learn, teach, and see how far you've come. Less noise. More progress.
+    </p>
+    <div class="hero-actions">
+      <a class="button button-dark" [routerLink]="auth.isLoggedIn ? (auth.user?.role === 'teacher' ? '/teacher/tests' : '/tests') : '/register'">
+        {{ auth.isLoggedIn ? 'Open your classroom' : 'Create an account' }} <span>↗</span>
+      </a>
+      <a class="text-link" href="#about">
+        A little more about us<span>↓</span>
+      </a>
+    </div>
+    <div class="hero-note">
+      <div class="avatar-stack">
+        <i>A</i><i>M</i><i>S</i>
+      </div>
+      <span>A better way to check in<br>with what you know.</span>
+    </div>
+  </div>
+  <div class="hero-art">
+    <div class="art-topline">
+      <span>LEARNING, IN FOCUS</span><span>01 — 03</span>
+    </div>
+    <div class="art-orbit orbit-one">
+    </div>
+    <div class="art-orbit orbit-two">
+    </div>
+    <div class="art-orbit orbit-three">
+    </div>
+    <div class="art-core">
+      <span class="core-star">✳</span><span class="core-word">grow<br>at your<br><em>own pace.</em></span><span class="core-caption">SMALL STEPS. REAL MOMENTUM.</span>
+    </div>
+    <div class="art-chip chip-one">
+      <span class="chip-icon">↗</span><span><b>Curiosity,</b><br>well spent</span>
+    </div>
+    <div class="art-chip chip-two">
+      <span class="chip-number">03</span><span><b>Room to</b><br>get better</span>
+    </div>
+    <span class="art-spark spark-one">✳</span><span class="art-spark spark-two">✳</span><span class="art-caption">A SPACE TO FIND YOUR NEXT STEP</span>
+  </div>
+</section>
+<section class="ticker">
+  <span>LEARN WITH INTENTION</span><i>✳</i><span>TEACH WITH CLARITY</span><i>✳</i><span>GROW AT YOUR OWN PACE</span><i>✳</i><span>LEARN WITH INTENTION</span>
+</section>
+<section id="about" class="features">
+  <div class="section-heading">
+    <div>
+      <div class="eyebrow">
+        <span class="eyebrow-line"></span> THE GOOD PART
+      </div>
+      <h2>
+        Simple by design.<br><em>Made for progress.</em>
+      </h2>
+    </div>
+    <p>
+      Everything you need to focus on the work that matters — with enough breathing room to make it your own.
+    </p>
+  </div>
+  <div class="feature-grid">
+    <article class="feature-card">
+      <span class="feature-index">01 / LEARN</span>
+      <div class="feature-icon sage">
+        ✳
+      </div>
+      <h3>
+        See the whole picture.
+      </h3>
+      <p>
+        Find published tests, keep an eye on your results, and get a little clearer on what comes next.
+      </p>
+      <span class="feature-arrow">↗</span>
+    </article>
+    <article class="feature-card">
+      <span class="feature-index">02 / TEACH</span>
+      <div class="feature-icon peach">
+        ↗
+      </div>
+      <h3>
+        Make knowledge stick.
+      </h3>
+      <p>
+        Create a space for your students to think, try, and show you what they've learned.
+      </p>
+      <span class="feature-arrow">↗</span>
+    </article>
+    <article class="feature-card">
+      <span class="feature-index">03 / GROW</span>
+      <div class="feature-icon lavender">
+        ◌
+      </div>
+      <h3>
+        Progress, made visible.
+      </h3>
+      <p>
+        Small steps add up. Your account gives you a place to see how far you have come.
+      </p>
+      <span class="feature-arrow">↗</span>
+    </article>
+  </div>
+</section>
+<section class="closing">
+  <span class="closing-star">✳</span>
+  <div>
+    <div class="eyebrow">
+      YOUR NEXT CHAPTER STARTS HERE
+    </div>
+    <h2>
+      Curiosity looks good <em>on you.</em>
+    </h2>
+  </div>
+  <a class="button button-dark" [routerLink]="auth.isLoggedIn ? (auth.user?.role === 'teacher' ? '/teacher/tests' : '/tests') : '/register'">
+    Come on in<span>↗</span>
+  </a>
+</section>

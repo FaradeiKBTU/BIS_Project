@@ -1,0 +1,48 @@
+<section class="accounts-page level-check-page">
+  <a class="back-link" routerLink="/tests">← &nbsp; Back to my tests</a>
+  <div class="level-check-heading">
+    <div class="eyebrow"><span class="eyebrow-line"></span> FIND YOUR STARTING POINT</div>
+    <h1>A quick check of <em>what you know.</em></h1>
+    <p>Five questions move from beginner to advanced. Your result helps you choose a comfortable level to start learning.</p>
+  </div>
+
+  @if (loading) {
+  <div class="loading">Preparing your questions…</div>
+  }
+  @else if (error && !assessment) {
+  <div class="notice">{{ error }}<br><a routerLink="/tests">Back to tests</a></div>
+  }
+  @else if (result) {
+  <div class="level-result-card">
+    <span class="level-result-icon">✳</span>
+    <div class="eyebrow">YOUR STARTING LEVEL</div>
+    <h2>{{ result.level_label }}</h2>
+    <p>You answered {{ result.score }} of {{ result.total }} questions correctly. You can find tests at this level in your learning space.</p>
+    <a class="button button-dark" routerLink="/tests">Explore tests <span>↗</span></a>
+  </div>
+  }
+  @else if (assessment) {
+  <div class="level-check-note">This is a short placement check, not a graded test. You can retake it later.</div>
+  <div class="level-question-list">
+    @for (question of assessment.questions; track question.question_id; let i = $index) {
+    <article class="level-question-card" [id]="'level-question-' + question.question_id">
+      <div class="level-question-meta"><span>QUESTION {{ (i + 1).toString().padStart(2, '0') }}</span><span>{{ difficultyLabel(question) }}</span></div>
+      <h2>{{ question.question_text }}</h2>
+      <div class="level-option-list">
+        @for (option of question.options; track option.option_id) {
+        <label class="level-option" [class.level-option-selected]="selected[question.question_id] === option.option_id">
+          <input type="radio" [name]="'level-' + question.question_id" [checked]="selected[question.question_id] === option.option_id" [disabled]="saving" (change)="choose(question.question_id, option.option_id)">
+          <span class="level-option-dot"></span><span>{{ option.option_text }}</span>
+        </label>
+        }
+      </div>
+    </article>
+    }
+  </div>
+  @if (error) { <div class="form-error">{{ error }}</div> }
+  <div class="level-submit-row">
+    <span>All five answers are needed to estimate your level.</span>
+    <button class="button button-dark" [disabled]="saving" (click)="submit()">{{ saving ? 'Checking…' : 'Show my level' }} <span>↗</span></button>
+  </div>
+  }
+</section>

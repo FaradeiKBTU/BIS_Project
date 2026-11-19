@@ -1,0 +1,50 @@
+<header class="topbar">
+  <a class="brand" routerLink="/" aria-label="Basis home">
+    <span class="brand-mark">b.</span><span>basis<span class="brand-dot">.</span></span>
+  </a>
+  <nav>
+    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{exact:true}">
+      Overview
+    </a>
+    @if (auth.user?.role === 'student'){
+    <a routerLink="/tests" routerLinkActive="active">
+      My tests
+    </a>
+    <a routerLink="/achievements" routerLinkActive="active">
+      Achievements
+    </a>
+    <a routerLink="/level-assessment" routerLinkActive="active">
+      Find my level
+    </a>
+    }
+    @if (auth.user?.role === 'teacher') {
+    <a routerLink="/teacher/tests" routerLinkActive="active">
+      My tests
+    </a>
+    <a routerLink="/teacher/tests/create" routerLinkActive="active">
+      Create test
+    </a>
+    }
+    <a routerLink="/accounts" routerLinkActive="active">
+      Accounts
+    </a>
+  </nav>
+  <div class="nav-right">
+    @if (auth.isLoggedIn) { <span class="nav-user">{{ auth.user?.username }}</span>
+    <button class="button button-quiet button-small" (click)="logout()">
+      Log out<span>↗</span>
+    </button>
+    }
+    @else {
+    <a class="button button-dark button-small" routerLink="/login">
+      Sign in<span>↗</span>
+    </a>
+    }
+  </div>
+</header>
+<main>
+  <router-outlet />
+</main>
+<footer>
+  <span>basis<span class="brand-dot">.</span> &nbsp; A clearer way to learn.</span><span>Built for curious minds &nbsp;·&nbsp; 2026</span>
+</footer>

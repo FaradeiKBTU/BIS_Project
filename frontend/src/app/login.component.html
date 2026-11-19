@@ -1,0 +1,64 @@
+<section class="login-layout">
+  <div class="login-aside">
+    <div class="eyebrow">
+      <span class="eyebrow-line"></span> A GOOD PLACE TO BEGIN
+    </div>
+    <h1>
+      Take a breath.<br><em>Then begin.</em>
+    </h1>
+    <p>
+      Log in to pick up where you left off. Your learning space is ready when you are.
+    </p>
+    <div class="aside-note">
+      <span>✳</span>
+      <div>
+        <b>A little progress is still progress.</b><br>Keep showing up. The rest follows.
+      </div>
+    </div>
+    <div class="aside-decoration">
+      ✳
+    </div>
+  </div>
+  <div class="login-panel">
+    <a class="back-link" routerLink="/">
+      ← &nbsp; Back to home
+    </a>
+    <div class="login-form-wrap">
+      <span class="form-kicker">WELCOME BACK</span>
+      <h2>
+        Good to see you.
+      </h2>
+      <p class="form-subtitle">
+        Sign in to continue your journey.
+      </p>
+      <form [formGroup]="form" (ngSubmit)="submit()">
+        <label for="username">
+          Username
+        </label>
+        <input id="username" formControlName="username" autocomplete="username" placeholder="Your username">
+        <label for="password">
+          Password
+        </label>
+        <input id="password" type="password" formControlName="password" autocomplete="current-password" placeholder="Your password">
+        <a class="forgot-link" routerLink="/forgot-password">Forgot password?</a>
+        @if (error){
+        <div class="form-error">
+          {{ error }}
+        </div>
+        }
+        <button class="button button-dark submit-button" type="submit" [disabled]="form.invalid || loading">
+          {{ loading ? 'Checking…' : 'Sign in' }} <span>↗</span>
+        </button>
+      </form>
+      <div class="form-footnote">
+        <span class="footnote-dot"></span> Your account details stay private and secure.
+      </div>
+    </div>
+    <div class="login-bottom">
+      New to Basis?
+      <a routerLink="/register">
+        Create a student account ↗
+      </a>
+    </div>
+  </div>
+</section>
