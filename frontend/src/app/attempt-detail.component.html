@@ -1,0 +1,40 @@
+<section class="accounts-page">
+  <a class="back-link"
+    [routerLink]="teacher && attempt ? ['/teacher/tests', attempt.test, 'attempts'] : teacher ? '/teacher/tests' : '/attempts'">
+    Back to attempts
+  </a>
+  @if (error) { <p class="notice" role="alert">{{ error }}</p> }
+  @if (loading) {
+    <p class="loading">Loading attempt...</p>
+  } @else if (attempt) {
+    @let result = attempt;
+    <h1>{{ result.test_title }}</h1>
+    <p>{{ result.student.username }} &middot; {{ result.submitted_at | date:'medium' }} &middot; {{ result.score }}%</p>
+    @if (result.pending_review) {
+      <p class="notice">Provisional score. {{ result.pending_review }} open answer(s) await grading.</p>
+    }
+    <div class="record-list">
+      @for (question of result.questions; track question.question_id) {
+        @let answer = result.answers[question.question_id];
+        <article class="record-card">
+          <h2>{{ question.question_text }}</h2>
+          <p class="record-answer">{{ answerText(question, answer) }}</p>
+          @if (answer && (answer.selected_option || answer.answer_text?.trim())) {
+            <p>
+              {{ answer.is_correct === null ? 'Awaiting grading' : answer.is_correct ? 'Correct' : 'Incorrect' }}
+              &middot; {{ answer.points_awarded }} / {{ question.points }} points
+            </p>
+          } @else {
+            <p>0 / {{ question.points }} points</p>
+          }
+          @if (teacher && question.question_type === 'text' && answer && answer.answer_text?.trim()) {
+            <div class="record-actions">
+              <button class="button button-dark" [disabled]="saving" (click)="grade(answer, true)">Mark correct</button>
+              <button class="button button-quiet" [disabled]="saving" (click)="grade(answer, false)">Mark incorrect</button>
+            </div>
+          }
+        </article>
+      }
+    </div>
+  }
+</section>

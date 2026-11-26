@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Router, CanActivateFn } from '@angular/router';
-import { Observable, tap } from 'rxjs';
+import { map, Observable, tap } from 'rxjs';
 export interface Account {
     user_id: number;
     username: string;
@@ -15,6 +15,7 @@ export interface AnswerOption {
     option_id: number;
     question: number;
     option_text: string;
+    is_correct?: boolean;
 }
 export interface Question {
     question_id: number;
@@ -30,6 +31,7 @@ export interface TestItem {
     description: string;
     created_by: Account;
     time_limit_minutes: number;
+    max_attempts: number;
     difficulty: 'beginner' | 'intermediate' | 'advanced';
     status: 'draft' | 'published';
     questions: Question[];
@@ -39,6 +41,10 @@ export interface Attempt {
     test: number;
     test_title: string;
     started_at: string;
+    submitted_at: string | null;
+    time_limit_minutes: number;
+    student: Account;
+    pending_review: number;
     score: string;
     status: 'in_progress' | 'submitted';
 }
@@ -48,6 +54,8 @@ export interface SavedAnswer {
     question: number;
     selected_option: number | null;
     answer_text: string | null;
+    is_correct: boolean | null;
+    points_awarded: string;
 }
 export interface Achievement {
     code: string;
@@ -76,19 +84,60 @@ export interface LevelAssessment {
     attempt_id: number;
     questions: LevelAssessmentQuestion[];
 }
-const credentialsKey = 'bis.credentials';
+export interface AttemptDetail extends Attempt {
+    questions: Question[];
+    answers: Record<number, SavedAnswer | undefined>;
+}
+
+export interface StudyMaterial {
+    id: number;
+    title: string;
+    description: string;
+    original_name: string;
+    uploaded_by: string;
+    uploaded_at: string;
+}
+
+export interface TestInput {
+    title: string;
+    description: string;
+    difficulty: TestItem['difficulty'];
+    time_limit_minutes: number;
+    max_attempts: number;
+    status: TestItem['status'];
+    questions: Array<{
+        question_text: string;
+        question_type: Question['question_type'];
+        points: number;
+        options: Array<{ option_text: string; is_correct: boolean }>;
+    }>;
+}
+
+const tokenKey = 'bis.token';
 @Injectable({ providedIn: 'root' })
 export class AuthService {
     private http = inject(HttpClient);
-    get credentials(): string | null { return sessionStorage.getItem(credentialsKey); }
-    get isLoggedIn(): boolean { return !!this.credentials; }
-    get user(): Account | null { const raw = sessionStorage.getItem('bis.user'); return raw ? JSON.parse(raw) as Account : null; }
-    headers(): HttpHeaders { return new HttpHeaders({ Authorization: `Basic ${this.credentials}` }); }
+    constructor() {
+        sessionStorage.removeItem('bis.credentials');
+    }
+
+    private get token(): string | null { return sessionStorage.getItem(tokenKey); }
+    get isLoggedIn(): boolean { return !!this.token; }
+    get user(): Account | null {
+        const raw = sessionStorage.getItem('bis.user');
+        return this.token && raw ? JSON.parse(raw) as Account : null;
+    }
+    headers(): HttpHeaders {
+        return this.token ? new HttpHeaders({ Authorization: 'Token ' + this.token }) : new HttpHeaders();
+    }
     login(username: string, password: string): Observable<Account> {
-        return this.http.post<Account>('/api/auth/login/', { username, password }).pipe(tap(user => {
-            sessionStorage.setItem(credentialsKey, btoa(`${username}:${password}`));
-            sessionStorage.setItem('bis.user', JSON.stringify(user));
-        }));
+        return this.http.post<Account & { token: string }>('/api/auth/login/', { username, password }).pipe(
+            map(({ token, ...user }) => {
+                sessionStorage.setItem(tokenKey, token);
+                sessionStorage.setItem('bis.user', JSON.stringify(user));
+                return user;
+            }),
+        );
     }
   requestPasswordReset(email: string): Observable<{ detail: string }> {
     return this.http.post<{ detail: string }>('/api/auth/password-reset/', { email });
@@ -110,7 +159,14 @@ export class AuthService {
     }): Observable<Account> {
         return this.http.post<Account>('/api/auth/register/', data);
     }
-    logout(): void { sessionStorage.removeItem(credentialsKey); sessionStorage.removeItem('bis.user'); }
+    logout(): void {
+        if (this.token) {
+            this.http.post('/api/auth/logout/', {}, { headers: this.headers() })
+                .subscribe({ error: () => {} });
+        }
+        sessionStorage.removeItem(tokenKey);
+        sessionStorage.removeItem('bis.user');
+    }
     accounts(): Observable<Account[]> { return this.http.get<Account[]>('/api/accounts/', { headers: this.headers() }); }
     currentAccount(): Observable<Account> { return this.http.get<Account>('/api/accounts/me/', { headers: this.headers() }).pipe(tap(user => sessionStorage.setItem('bis.user', JSON.stringify(user)))); }
     achievements(): Observable<AchievementSummary> { return this.http.get<AchievementSummary>('/api/achievements/', { headers: this.headers() }); }
@@ -127,7 +183,7 @@ export class AuthService {
     tests(): Observable<TestItem[]> { return this.http.get<TestItem[]>('/api/tests/', { headers: this.headers() }); }
     test(id: number): Observable<TestItem> { return this.http.get<TestItem>(`/api/tests/${id}/`, { headers: this.headers() }); }
     myAttempts(): Observable<Attempt[]> { return this.http.get<Attempt[]>('/api/my-attempts/', { headers: this.headers() }); }
-    startAttempt(testId: number): Observable<Attempt> { return this.http.post<Attempt>(`/api/tests/${testId}/start/`, {}, { headers: this.headers() }); }
+    startAttempt(testId: number): Observable<Attempt & { questions: Question[] }> { return this.http.post<Attempt & { questions: Question[] }>(`/api/tests/${testId}/start/`, {}, { headers: this.headers() }); }
     answers(attemptId: number): Observable<SavedAnswer[]> { return this.http.get<SavedAnswer[]>(`/api/attempts/${attemptId}/answers/`, { headers: this.headers() }); }
     saveAnswer(attemptId: number, questionId: number, optionId: number | null, answerText: string | null): Observable<SavedAnswer> {
         const body: Record<string, unknown> = { question: questionId };
@@ -146,31 +202,29 @@ export class AuthService {
         return this.http.patch<SavedAnswer>(`/api/attempts/${attemptId}/answers/${answerId}/`, body, { headers: this.headers() });
     }
     submitAttempt(attemptId: number): Observable<Attempt> { return this.http.post<Attempt>(`/api/attempts/${attemptId}/submit/`, {}, { headers: this.headers() }); }
-    createTest(body: {
-        title: string;
-        description: string;
-        difficulty: 'beginner' | 'intermediate' | 'advanced';
-        time_limit_minutes: number;
-        status: 'published';
-        questions: Array<{
-            question_text: string;
-            points: number;
-            options: Array<{
-                option_text: string;
-                is_correct: boolean;
-            }>;
-        }>;
-    }): Observable<TestItem> {
+    createTest(body: TestInput): Observable<TestItem> {
         return this.http.post<TestItem>('/api/tests/', body, { headers: this.headers() });
     }
-    publishTest(testId: number): Observable<TestItem> {
-        return this.http.patch<TestItem>(`/api/tests/${testId}/`, { status: 'published' }, { headers: this.headers() });
+    editTest(id: number, body: TestInput): Observable<TestItem> {
+        return this.http.patch<TestItem>(`/api/tests/${id}/`, body, { headers: this.headers() });
     }
-    createQuestion(testId: number, questionText: string, points: number): Observable<Question> {
-        return this.http.post<Question>(`/api/tests/${testId}/questions/`, { test: testId, question_text: questionText, question_type: 'multiple_choice', points }, { headers: this.headers() });
+    teacherAttempts(testId: number): Observable<Attempt[]> {
+        return this.http.get<Attempt[]>(`/api/tests/${testId}/results/`, { headers: this.headers() });
     }
-    createOption(questionId: number, optionText: string, isCorrect: boolean): Observable<AnswerOption> {
-        return this.http.post<AnswerOption>(`/api/questions/${questionId}/options/`, { question: questionId, option_text: optionText, is_correct: isCorrect }, { headers: this.headers() });
+    attemptDetail(id: number): Observable<AttemptDetail> {
+        return this.http.get<AttemptDetail>(`/api/attempts/${id}/`, { headers: this.headers() });
+    }
+    gradeAnswer(attemptId: number, answerId: number, is_correct: boolean): Observable<AttemptDetail> {
+        return this.http.patch<AttemptDetail>(`/api/attempts/${attemptId}/grade/${answerId}/`, { is_correct }, { headers: this.headers() });
+    }
+    materials(): Observable<StudyMaterial[]> {
+        return this.http.get<StudyMaterial[]>('/api/materials/', { headers: this.headers() });
+    }
+    uploadMaterial(body: FormData): Observable<StudyMaterial> {
+        return this.http.post<StudyMaterial>('/api/materials/', body, { headers: this.headers() });
+    }
+    downloadMaterial(id: number): Observable<Blob> {
+        return this.http.get(`/api/materials/${id}/download/`, { headers: this.headers(), responseType: 'blob' });
     }
 }
 export const authGuard: CanActivateFn = () => {

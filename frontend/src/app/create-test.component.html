@@ -7,12 +7,17 @@
       <span class="eyebrow-line"></span> BUILD A LEARNING MOMENT
     </div>
     <h1>
-      Create a <em>new test.</em>
+      {{ testId ? 'Edit test' : 'Create a new test' }}
     </h1>
     <p>
       Set up the test, add questions, and publish it for your students.
     </p>
   </div>
+  @if (loading) {
+    <div class="loading">Loading test...</div>
+  } @else if (loadFailed) {
+    <div class="notice">{{ error }}</div>
+  } @else {
   <form [formGroup]="form" (ngSubmit)="submit()">
     <section class="create-section">
       <div class="create-section-title">
@@ -41,6 +46,17 @@
             <option value="advanced">Advanced</option>
           </select>
         </label>
+        <label>
+          Allowed attempts
+          <input type="number" min="1" max="20" formControlName="max_attempts">
+        </label>
+        <label>
+          Status
+          <select formControlName="status">
+            <option value="published">Published</option>
+            <option value="draft">Draft</option>
+          </select>
+        </label>
         <label class="time-label">
           Time limit
           <div class="time-input">
@@ -57,51 +73,69 @@
             Questions
           </h2>
           <p>
-            Add multiple-choice questions. Each question is worth one point.
+            Choose multiple choice for automatic scoring or open answer for manual grading.
           </p>
         </div>
       </div>
-      <div class="ai-box">
-        <strong>✨ Generate questions with AI</strong>
-        <div class="ai-row">
-          <input [value]="aiTopic" (input)="aiTopic = $any($event.target).value" placeholder="Topic, e.g. Past Simple vs Present Perfect">
-          <input type="number" min="1" max="10" [value]="aiCount" (input)="aiCount = +$any($event.target).value" class="ai-count">
-          <button type="button" class="button button-dark" (click)="generateWithAi()" [disabled]="aiLoading">
-            {{ aiLoading ? 'Generating…' : 'Generate' }}
-          </button>
-        </div>
-        @if (aiError) { <div class="notice">{{ aiError }}</div> }
-        <small>Uses the difficulty chosen above. Review and edit the questions before publishing.</small>
-      </div>
-      <div formArrayName="questions" class="create-question-list">
-        @for (group of questions.controls; track $index; let i = $index) {
-        <article class="create-question" [formGroupName]="i">
-          <div class="create-question-top">
-            <span>QUESTION{{ (i + 1).toString().padStart(2, '0') }}</span> @if (questions.length > 1){
-            <button type="button" class="remove-question" (click)="removeQuestion(i)">
-              Remove ×
+      <div class="question-editor">
+        <div class="ai-box">
+          <strong>✨ Generate questions with AI</strong>
+          <div class="ai-row">
+            <input [value]="aiTopic" (input)="aiTopic = $any($event.target).value" placeholder="Topic, e.g. Past Simple vs Present Perfect">
+            <input type="number" min="1" max="10" [value]="aiCount" (input)="aiCount = +$any($event.target).value" class="ai-count">
+            <button type="button" class="button button-dark" (click)="generateWithAi()" [disabled]="aiLoading">
+              {{ aiLoading ? 'Generating…' : 'Generate' }}
             </button>
-            }
           </div>
-          <label>
-            Question text<textarea formControlName="text" placeholder="Write your question…"></textarea>
-          </label>
-          <div class="answers-label">
-            ANSWER OPTIONS <small>Select the circle next to the correct answer.</small>
-          </div>
-          <div class="create-options" formArrayName="options">
-            @for (option of optionControls(i).controls; track $index; let j = $index) {
-            <label class="create-option" [formGroupName]="j">
-              <input type="radio" [name]="'correct-' + i" [checked]="correctIndex(i) === j" (change)="setCorrect(i, j)"><input class="option-input" formControlName="text" [placeholder]="'Answer option ' + (j + 1)">
+          @if (aiError) { <div class="notice">{{ aiError }}</div> }
+          <small>Uses the difficulty chosen above. Review and edit the questions before publishing.</small>
+        </div>
+        <div formArrayName="questions" class="create-question-list">
+          @for (group of questions.controls; track group; let i = $index) {
+          <article class="create-question" [formGroupName]="i">
+            <div class="create-question-top">
+              <span>QUESTION{{ (i + 1).toString().padStart(2, '0') }}</span> @if (questions.length > 1){
+              <button type="button" class="remove-question" (click)="removeQuestion(i)">
+                Remove ×
+              </button>
+              }
+            </div>
+            <label>
+              Question text<textarea formControlName="text" placeholder="Write your question…"></textarea>
             </label>
+            <div class="create-fields">
+              <label>Answer type
+                <select formControlName="question_type" (change)="setQuestionType(i)">
+                  <option value="multiple_choice">Multiple choice</option>
+                  <option value="text">Open answer</option>
+                </select>
+              </label>
+              <label>Points <input type="number" min="0" max="9999" formControlName="points"></label>
+            </div>
+            @if (group.controls.question_type.value === 'multiple_choice') {
+              <div class="answers-label">ANSWER OPTIONS <small>Mark the correct answer.</small></div>
+              <div class="create-options" formArrayName="options">
+                @for (option of group.controls.options.controls; track option; let j = $index) {
+                  <div class="create-option">
+                    <input type="radio" [name]="'correct-' + i" [attr.aria-label]="'Mark option ' + (j + 1) + ' correct'"
+                      [checked]="group.controls.correct.value === j" (change)="group.controls.correct.setValue(j)">
+                    <textarea class="option-input" rows="2" [formControlName]="j"
+                      [attr.aria-label]="'Answer option ' + (j + 1)"></textarea>
+                    @if (group.controls.options.length > 2) {
+                      <button type="button" class="remove-question" (click)="removeOption(i, j)">Remove</button>
+                    }
+                  </div>
+                }
+              </div>
+              <button class="add-question" type="button" (click)="addOption(i)">Add option</button>
             }
-          </div>
-        </article>
-        }
+          </article>
+          }
+        </div>
+        <button class="add-question" type="button" (click)="addQuestion()">
+          ＋ &nbsp; Add another question
+        </button>
       </div>
-      <button class="add-question" type="button" (click)="addQuestion()">
-        ＋ &nbsp; Add another question
-      </button>
     </section>
     @if (error) {
     <div class="notice">
@@ -109,10 +143,11 @@
     </div>
     }
     <div class="create-submit">
-      <span>Publishing makes this test available to students.</span>
-      <button class="button button-dark" type="submit" [disabled]="form.invalid || saving">
-        {{ saving ? 'Publishing…' : 'Publish test' }} <span>↗</span>
+
+      <button class="button button-dark" type="submit" [disabled]="saving">
+        {{ saving ? 'Saving…' : 'Save test' }} <span>↗</span>
       </button>
     </div>
   </form>
+  }
 </section>

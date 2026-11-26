@@ -1,5 +1,10 @@
 
+from pathlib import PurePath
+
+from django.core.validators import FileExtensionValidator
 from rest_framework import serializers
+
+from .attempts import update_score
 from django.utils import timezone
 from django.db import transaction
 from django.contrib.auth.password_validation import validate_password
@@ -14,6 +19,7 @@ from .models import (
     AnswerOption,
     TestAttempt,
     StudentAnswer,
+    StudyMaterial,
 )
 
 
@@ -159,8 +165,12 @@ class QuestionSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class TeacherQuestionSerializer(QuestionSerializer):
+    options = TeacherAnswerOptionSerializer(many=True, read_only=True)
+
+
 class TestSerializer(serializers.ModelSerializer):
-    questions = QuestionSerializer(many=True, read_only=True)
+    questions = serializers.SerializerMethodField()
     created_by = UserSerializer(read_only=True)
 
     class Meta:
@@ -172,10 +182,23 @@ class TestSerializer(serializers.ModelSerializer):
             "difficulty",
             "created_by",
             "time_limit_minutes",
+            "max_attempts",
             "status",
             "questions",
         ]
         read_only_fields = ["test_id", "created_by"]
+
+    def get_questions(self, test):
+        request = self.context.get("request")
+        serializer = (
+            TeacherQuestionSerializer
+            if request and request.user.pk == test.created_by_id
+            else QuestionSerializer
+        )
+        questions = getattr(test, "active_questions", None)
+        if questions is None:
+            questions = test.questions.filter(archived=False).order_by("pk").prefetch_related("options")
+        return serializer(questions, many=True).data
 
     def validate_time_limit_minutes(self, value):
         if value < 1:
@@ -189,48 +212,84 @@ class TestOptionCreateSerializer(serializers.Serializer):
     option_text = serializers.CharField(max_length=500)
     is_correct = serializers.BooleanField()
 
+    def validate(self, attrs):
+        if "option_text" not in attrs or "is_correct" not in attrs:
+            raise serializers.ValidationError("Provide an option text and mark whether it is correct.")
+        return attrs
+
 
 class TestQuestionCreateSerializer(serializers.Serializer):
     question_text = serializers.CharField()
-    points = serializers.IntegerField(min_value=1, default=1)
-    options = TestOptionCreateSerializer(many=True, allow_empty=False)
+    question_type = serializers.ChoiceField(
+        choices=Question.QuestionType.choices, default=Question.QuestionType.MULTIPLE_CHOICE
+    )
+    points = serializers.IntegerField(min_value=0, max_value=9999, default=1)
+    options = TestOptionCreateSerializer(many=True, required=False)
 
-    def validate_options(self, options):
-        if len(options) < 2:
-            raise serializers.ValidationError("Add at least two answer options.")
-        if sum(option["is_correct"] for option in options) != 1:
-            raise serializers.ValidationError("Mark exactly one option as correct.")
-        return options
+    def validate(self, attrs):
+        if "question_text" not in attrs:
+            raise serializers.ValidationError({"question_text": "Enter the question text."})
+        options = attrs.get("options", [])
+        question_type = attrs.setdefault("question_type", Question.QuestionType.MULTIPLE_CHOICE)
+        if question_type == Question.QuestionType.TEXT:
+            if options:
+                raise serializers.ValidationError({"options": "Text questions cannot have answer options."})
+        elif len(options) < 2 or sum(option["is_correct"] for option in options) != 1:
+            raise serializers.ValidationError({"options": "Add at least two options and mark exactly one correct."})
+        return attrs
 
 
 class TestCreateSerializer(serializers.ModelSerializer):
-    questions = TestQuestionCreateSerializer(many=True, allow_empty=False)
+    questions = TestQuestionCreateSerializer(many=True, allow_empty=False, write_only=True)
 
     class Meta:
         model = Test
-        fields = ["test_id", "title", "description", "difficulty", "time_limit_minutes", "status", "questions"]
+        fields = [
+            "test_id", "title", "description", "difficulty", "time_limit_minutes",
+            "max_attempts", "status", "questions",
+        ]
         read_only_fields = ["test_id"]
+
+    def to_representation(self, instance):
+        return TestSerializer(instance, context=self.context).data
 
     @transaction.atomic
     def create(self, validated_data):
-        questions_data = validated_data.pop("questions")
+        questions = validated_data.pop("questions")
         test = Test.objects.create(**validated_data)
-        for question_data in questions_data:
-            options_data = question_data.pop("options")
+        self.write_questions(test, questions)
+        return test
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        questions = validated_data.pop("questions", None)
+        test = Test.objects.select_for_update().get(pk=instance.pk)
+        test = super().update(test, validated_data)
+        if questions is not None:
+            test.questions.filter(archived=False).update(archived=True)
+            self.write_questions(test, questions)
+        return test
+
+    def write_questions(self, test, questions):
+        for question_data in questions:
+            options = question_data.pop("options", [])
             question = Question.objects.create(test=test, **question_data)
             AnswerOption.objects.bulk_create([
-                AnswerOption(question=question, **option_data)
-                for option_data in options_data
+                AnswerOption(question=question, **option) for option in options
             ])
-        return test
 
 
 class TestAttemptSerializer(serializers.ModelSerializer):
     student = UserSerializer(read_only=True)
-    test_title = serializers.CharField(
-        source="test.title",
-        read_only=True,
-    )
+    pending_review = serializers.SerializerMethodField()
+
+    def get_pending_review(self, attempt):
+        if attempt.status != TestAttempt.Status.SUBMITTED:
+            return 0
+        return sum(
+            answer.is_correct is None and bool((answer.answer_text or "").strip())
+            for answer in attempt.answers.all()
+        )
 
     class Meta:
         model = TestAttempt
@@ -241,6 +300,8 @@ class TestAttemptSerializer(serializers.ModelSerializer):
             "student",
             "started_at",
             "submitted_at",
+            "time_limit_minutes",
+            "pending_review",
             "score",
             "status",
         ]
@@ -285,11 +346,6 @@ class StudentAnswerSerializer(serializers.ModelSerializer):
             "selected_option",
             getattr(self.instance, "selected_option", None),
         )
-        answer_text = attrs.get(
-            "answer_text",
-            getattr(self.instance, "answer_text", None),
-        )
-
         request = self.context.get("request")
 
         if attempt and request:
@@ -308,18 +364,28 @@ class StudentAnswerSerializer(serializers.ModelSerializer):
                 "The question must belong to the test being attempted."
             )
 
+        snapshot = (
+            next((item for item in attempt.question_snapshot if item["question_id"] == question.pk), None)
+            if attempt and question else None
+        )
+        if attempt and question and snapshot is None:
+            raise serializers.ValidationError({"question": "This question is not part of your attempt."})
+        if option and snapshot and not any(item["option_id"] == option.pk for item in snapshot["options"]):
+            raise serializers.ValidationError({"selected_option": "This option is not part of your attempt."})
+
         if option and question and option.question_id != question.question_id:
             raise serializers.ValidationError(
                 "The selected option must belong to this question."
             )
 
         if question:
-            if question.question_type == Question.QuestionType.MULTIPLE_CHOICE:
+            if snapshot["question_type"] == Question.QuestionType.MULTIPLE_CHOICE:
+                attrs["answer_text"] = None
                 if option is None:
                     raise serializers.ValidationError(
                         {"selected_option": "Select an answer option."}
                     )
-            elif question.question_type == Question.QuestionType.TEXT:
+            elif snapshot["question_type"] == Question.QuestionType.TEXT:
                 if option is not None:
                     raise serializers.ValidationError(
                         "Text questions must not have a selected option."
@@ -337,18 +403,13 @@ class SubmitAttemptSerializer(serializers.Serializer):
         request = self.context.get("request")
 
         try:
-            attempt = TestAttempt.objects.get(
+            attempt = TestAttempt.objects.select_for_update().get(
                 attempt_id=value,
                 student=request.user,
             )
         except TestAttempt.DoesNotExist:
             raise serializers.ValidationError(
                 "Attempt not found."
-            )
-
-        if attempt.status != TestAttempt.Status.IN_PROGRESS:
-            raise serializers.ValidationError(
-                "This attempt has already been submitted."
             )
 
         self.context["attempt"] = attempt
@@ -358,49 +419,47 @@ class SubmitAttemptSerializer(serializers.Serializer):
     def save(self, **kwargs):
         attempt = self.context["attempt"]
 
-        # Calculate the result from stored answers.
-        answers = attempt.answers.select_related(
-            "question",
-            "selected_option",
-        )
+        if attempt.status == TestAttempt.Status.SUBMITTED:
+            return attempt
 
-        earned_points = 0
-        # Include unanswered questions in the total so they correctly score zero.
-        total_points = sum(question.points for question in attempt.test.questions.all())
-
-        for answer in answers:
-            correct = (
-                answer.selected_option is not None
-                and answer.selected_option.is_correct
-            )
-
-            # Automatic grading for multiple-choice questions.
-            if answer.question.question_type == Question.QuestionType.MULTIPLE_CHOICE:
-                answer.is_correct = correct
-                answer.points_awarded = (
-                    answer.question.points if correct else 0
+        questions = {question["question_id"]: question for question in attempt.question_snapshot}
+        for answer in attempt.answers.all():
+            question = questions[answer.question_id]
+            if question["question_type"] == Question.QuestionType.MULTIPLE_CHOICE:
+                answer.is_correct = any(
+                    option["option_id"] == answer.selected_option_id and option["is_correct"]
+                    for option in question["options"]
                 )
-                answer.save(
-                    update_fields=["is_correct", "points_awarded"]
-                )
-                earned_points += answer.points_awarded
+                answer.points_awarded = question["points"] if answer.is_correct else 0
+                answer.save(update_fields=["is_correct", "points_awarded"])
 
-            # Text answers need a separate grading process.
-            elif answer.question.question_type == Question.QuestionType.TEXT:
-                if answer.is_correct is True:
-                    earned_points += answer.points_awarded
-
-        score = (
-            earned_points / total_points * 100
-            if total_points > 0
-            else 0
-        )
-
-        attempt.score = round(score, 2)
+        update_score(attempt)
         attempt.status = TestAttempt.Status.SUBMITTED
         attempt.submitted_at = timezone.now()
-        attempt.save(
-            update_fields=["score", "status", "submitted_at"]
-        )
-
+        attempt.save(update_fields=["score", "status", "submitted_at"])
         return attempt
+
+
+class AnswerGradeSerializer(serializers.Serializer):
+    is_correct = serializers.BooleanField()
+
+
+class StudyMaterialSerializer(serializers.ModelSerializer):
+    file = serializers.FileField(write_only=True, validators=[
+        FileExtensionValidator(["pdf", "docx", "pptx", "txt"]),
+    ])
+    uploaded_by = serializers.CharField(source="uploaded_by.username", read_only=True)
+
+    class Meta:
+        model = StudyMaterial
+        fields = ["id", "title", "description", "file", "original_name", "uploaded_by", "uploaded_at"]
+        read_only_fields = ["original_name", "uploaded_at"]
+
+    def validate_file(self, file):
+        if file.size > 20 * 1024 * 1024:
+            raise serializers.ValidationError("The file must be 20 MB or smaller.")
+        return file
+
+    def create(self, validated_data):
+        validated_data["original_name"] = PurePath(validated_data["file"].name).name
+        return super().create(validated_data)

@@ -3,7 +3,7 @@ so no extra dependency is needed.
 
 Setup: get a free key at https://console.groq.com/keys and run
     export GROQ_API_KEY="gsk_..."
-Optionally change the model: export AI_MODEL="llama-3.3-70b-versatile"
+Optionally change the model: export AI_MODEL="openai/gpt-oss-120b"
 """
 import json
 import urllib.error
@@ -28,8 +28,10 @@ def _chat(system: str, prompt: str, *, json_mode: bool = False, max_tokens: int 
             {"role": "user", "content": prompt},
         ],
         "temperature": 0.4,
-        "max_tokens": max_tokens,
+        "max_completion_tokens": max_tokens,
     }
+    if settings.AI_MODEL in {"openai/gpt-oss-120b", "openai/gpt-oss-20b"}:
+        body["reasoning_effort"] = "low"
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     request = urllib.request.Request(

@@ -25,7 +25,7 @@
   padding: 22px 0;
   border-top: 1px solid var(--line);
   display: grid;
-  grid-template-columns: 205px 1fr;
+  grid-template-columns: 205px minmax(0, 1fr);
   gap: 25px;
 }
 
@@ -107,6 +107,18 @@
   color: #89948c;
 }
 
+.question-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.question-editor > .add-question {
+  justify-self: start;
+  margin-top: 0;
+}
+
 .create-question-list {
   display: flex;
   flex-direction: column;
@@ -146,17 +158,29 @@
 
 .create-options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
 .create-option {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
   gap: 8px;
 }
 
+.create-option .option-input {
+  min-width: 0;
+  min-height: 0;
+  line-height: 1.4;
+}
+
+.create-option .remove-question {
+  align-self: center;
+}
+
 .create-option input[type=radio] {
+  margin-top: 11px;
   accent-color: #54705c;
 }
 
@@ -179,10 +203,10 @@
     font-size: 32px;
   }
   .create-options {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .create-section {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 17px;
   }
   .create-submit {
@@ -192,7 +216,7 @@
   }
 }
 
-.ai-box { border: 1px dashed currentColor; border-radius: 12px; padding: 16px; margin-bottom: 20px; display: grid; gap: 10px; }
+.ai-box { border: 1px dashed currentColor; border-radius: 12px; padding: 16px; display: grid; gap: 10px; }
 .ai-row { display: flex; gap: 10px; flex-wrap: wrap; }
-.ai-row input:first-child { flex: 1 1 260px; }
+.ai-row input:first-child { flex: 1 1 260px; min-width: 0; }
 .ai-count { width: 70px; }

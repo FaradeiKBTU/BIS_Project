@@ -22,6 +22,7 @@
     <div>
       <span class="eyebrow">YOUR CURRENT LEVEL</span>
       <strong>{{ proficiencyLabel }}</strong>
+      <a routerLink="/attempts">Attempt history</a>
     </div>
     <p>Answer five questions across three difficulty levels to find a good starting point.</p>
     <a class="button button-dark" routerLink="/level-assessment">{{ proficiencyLevel === 'unknown' ? 'Find my level' : 'Retake level check' }} <span>↗</span></a>
@@ -72,21 +73,27 @@
       <div class="test-meta">
         <span>{{ test.questions.length }} question{{ test.questions.length === 1 ? '' : 's' }}</span><span>{{ test.time_limit_minutes }} min</span>
       </div>
-      @if (isTeacher) { <span class="button button-quiet test-link">{{ test.questions.length }} questions configured</span>
-      <button type="button" class="button button-dark" (click)="getAdvice(test.test_id)" [disabled]="adviceLoading[test.test_id]">
-        {{ adviceLoading[test.test_id] ? 'Thinking…' : '✨ AI advice' }}
-      </button>
-      @if (advice[test.test_id]) { <div class="ai-advice">{{ advice[test.test_id] }}</div> }
-      }
-      @else if (isComplete(test.test_id)) {
-      <div class="test-complete">
-        ✓ &nbsp; Completed
-      </div>
-      }
-      @else {
-      <a class="button button-dark test-link" [routerLink]="['/tests', test.test_id]">
-        Start this test<span>↗</span>
-      </a>
+      @if (isTeacher) {
+        <p>{{ test.max_attempts }} allowed · {{ test.status }}</p>
+        <div class="test-actions">
+          <a class="button button-quiet" [routerLink]="['/teacher/tests', test.test_id, 'edit']">Edit</a>
+          <a class="button button-dark" [routerLink]="['/teacher/tests', test.test_id, 'attempts']">Attempts</a>
+          <button type="button" class="button button-quiet" (click)="getAdvice(test.test_id)" [disabled]="adviceLoading[test.test_id]">
+            {{ adviceLoading[test.test_id] ? 'Thinking...' : 'AI advice' }}
+          </button>
+        </div>
+        @if (advice[test.test_id]) {
+          <div class="ai-advice" aria-live="polite">{{ advice[test.test_id] }}</div>
+        }
+      } @else if (attemptsLoaded) {
+        <p>{{ attemptsUsed(test.test_id) }} of {{ test.max_attempts }} attempts submitted</p>
+        @if (canResume(test.test_id) || attemptsUsed(test.test_id) < test.max_attempts) {
+          <a class="button button-dark test-link" [routerLink]="['/tests', test.test_id]">
+            {{ canResume(test.test_id) ? 'Resume test' : attemptsUsed(test.test_id) ? 'Try again' : 'Start test' }}
+          </a>
+        } @else {
+          <div class="test-complete">Attempt limit reached</div>
+        }
       }
     </article>
     }

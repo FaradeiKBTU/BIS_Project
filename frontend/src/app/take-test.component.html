@@ -25,12 +25,18 @@
       That’s a step <em>forward.</em>
     </h1>
     <p>
-      {{ test?.title }} is complete. Your score has been recorded.
+      {{ result.test_title }} is complete.
+      @if (result.pending_review) {
+        Your score is provisional until the teacher grades your open answers.
+      } @else {
+        Your score has been recorded.
+      }
     </p>
     <div class="score-value">
       {{ result.score }}<small>%</small>
     </div>
-    <a class="button button-dark" routerLink="/tests">
+    <a class="button button-dark" [routerLink]="['/attempts', result.attempt_id]">View attempt <span>&#8599;</span></a>
+    <a class="button button-quiet" routerLink="/tests">
       Back to my tests<span>↗</span>
     </a>
   </div>
@@ -42,11 +48,8 @@
         <span class="eyebrow-line"></span> TAKE YOUR TIME
       </div>
       <h1>
-        {{ test.title }}
+        {{ test.test_title }}
       </h1>
-      <p>
-        {{ test.description }}
-      </p>
     </div>
     <div class="take-meta">
       <span>{{ test.questions.length }} QUESTIONS</span>

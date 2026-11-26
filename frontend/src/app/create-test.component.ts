@@ -1,7 +1,8 @@
-import { Component, inject } from '@angular/core';
-import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
-import { AuthService } from './auth.service';
+import { Component, inject, OnInit } from '@angular/core';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { AuthService, Question, TestInput, TestItem } from './auth.service';
+
 @Component({
     selector: 'app-create-test',
     standalone: true,
@@ -9,61 +10,58 @@ import { AuthService } from './auth.service';
     templateUrl: './create-test.component.html',
     styleUrl: './create-test.component.css',
 })
-export class CreateTestComponent {
-    private readonly formBuilder = inject(FormBuilder);
+export class CreateTestComponent implements OnInit {
+    private readonly builder = inject(FormBuilder).nonNullable;
     private readonly auth = inject(AuthService);
     private readonly router = inject(Router);
-    readonly form = this.formBuilder.nonNullable.group({
-        title: ['', Validators.required],
+    readonly testId = Number(inject(ActivatedRoute).snapshot.paramMap.get('testId'));
+    readonly form = this.builder.group({
+        title: ['', [Validators.required, Validators.maxLength(150)]],
         description: [''],
-        difficulty: ['intermediate' as 'beginner' | 'intermediate' | 'advanced'],
-        time_limit_minutes: [
-            30,
-            [Validators.required, Validators.min(1), Validators.max(300)],
-        ],
-        questions: this.formBuilder.array([this.createQuestionGroup()]),
+        difficulty: this.builder.control<TestItem['difficulty']>('intermediate'),
+        status: this.builder.control<TestItem['status']>('published'),
+        time_limit_minutes: [30, [Validators.required, Validators.min(1), Validators.max(300)]],
+        max_attempts: [1, [Validators.required, Validators.min(1), Validators.max(20)]],
+        questions: this.builder.array([this.createQuestion()]),
     });
+    readonly questions = this.form.controls.questions;
+    loading = !!this.testId;
+    loadFailed = false;
     saving = false;
     error = '';
     aiTopic = '';
     aiCount = 5;
     aiLoading = false;
     aiError = '';
-    get questions(): FormArray {
-        return this.form.controls.questions;
-    }
-    optionControls(questionIndex: number): FormArray {
-        return this.questions.at(questionIndex).get('options') as FormArray;
-    }
-    correctIndex(questionIndex: number): number {
-        return Number(this.questions.at(questionIndex).get('correct')?.value ?? 0);
-    }
-    setCorrect(questionIndex: number, optionIndex: number): void {
-        this.questions.at(questionIndex).get('correct')?.setValue(optionIndex);
-    }
+
     generateWithAi(): void {
-        if (this.aiLoading) return;
-        if (this.aiTopic.trim().length < 3) {
-            this.aiError = 'Enter a topic first, e.g. "Present Perfect tense".';
+        if (this.loading || this.saving || this.aiLoading) return;
+        const topic = this.aiTopic.trim();
+        if (topic.length < 3) {
+            this.aiError = 'Enter a topic of at least 3 characters.';
             return;
         }
         this.aiLoading = true;
         this.aiError = '';
-        this.auth.aiGenerateQuestions(this.aiTopic.trim(), this.form.controls.difficulty.value, this.aiCount).subscribe({
+        this.auth.aiGenerateQuestions(topic, this.form.controls.difficulty.value, this.aiCount).subscribe({
             next: ({ questions }) => {
-                // Replace the empty starter question, otherwise append.
-                const onlyEmptyStarter = this.questions.length === 1 && !this.questions.at(0).get('text')?.value;
-                if (onlyEmptyStarter) this.questions.clear();
+                const starter = this.questions.at(0);
+                const emptyStarter = this.questions.length === 1
+                    && starter.controls.question_type.value === 'multiple_choice'
+                    && !starter.controls.text.value.trim()
+                    && starter.controls.options.controls.every((option) => !option.value.trim());
+                if (emptyStarter && questions.length) this.questions.clear();
                 for (const generated of questions) {
-                    const group = this.createQuestionGroup();
-                    group.patchValue({
-                        text: generated.text,
-                        correct: generated.correct,
-                        options: generated.options.map((text) => ({ text })),
-                    });
+                    const group = this.createQuestion();
+                    group.controls.text.setValue(generated.text);
+                    group.controls.correct.setValue(generated.correct);
+                    group.controls.options.clear();
+                    for (const option of generated.options) {
+                        group.controls.options.push(this.createOption(option));
+                    }
                     this.questions.push(group);
                 }
-                if (!this.form.controls.title.value) this.form.controls.title.setValue(this.aiTopic.trim());
+                if (!this.form.controls.title.value) this.form.controls.title.setValue(topic);
                 this.aiLoading = false;
             },
             error: (response) => {
@@ -72,73 +70,114 @@ export class CreateTestComponent {
             },
         });
     }
+
+    ngOnInit(): void {
+        if (!this.testId) return;
+        this.auth.test(this.testId).subscribe({
+            next: (test) => {
+                this.form.patchValue({
+                    title: test.title,
+                    description: test.description,
+                    difficulty: test.difficulty,
+                    time_limit_minutes: test.time_limit_minutes,
+                    max_attempts: test.max_attempts,
+                    status: test.status,
+                });
+                this.questions.clear();
+                for (const question of test.questions) this.questions.push(this.createQuestion(question));
+                if (!this.questions.length) this.addQuestion();
+                this.loading = false;
+            },
+            error: () => {
+                this.loading = false;
+                this.loadFailed = true;
+                this.error = 'The test could not be loaded.';
+            },
+        });
+    }
+
     addQuestion(): void {
-        this.questions.push(this.createQuestionGroup());
+        this.questions.push(this.createQuestion());
     }
+
     removeQuestion(index: number): void {
-        this.questions.removeAt(index);
+        if (this.questions.length > 1) this.questions.removeAt(index);
     }
+
+    setQuestionType(index: number): void {
+        const question = this.questions.at(index);
+        if (question.controls.question_type.value === 'text') {
+            question.controls.options.disable();
+        } else {
+            question.controls.options.enable();
+        }
+    }
+
+    addOption(index: number): void {
+        this.questions.at(index).controls.options.push(this.createOption());
+    }
+
+    removeOption(index: number, optionIndex: number): void {
+        const { options, correct } = this.questions.at(index).controls;
+        if (options.length <= 2) return;
+        options.removeAt(optionIndex);
+        if (correct.value === optionIndex) correct.setValue(0);
+        if (correct.value > optionIndex) correct.setValue(correct.value - 1);
+    }
+
     submit(): void {
-        if (this.form.invalid || this.saving) {
+        if (this.loading || this.loadFailed || this.saving) return;
+        if (this.form.invalid) {
             this.form.markAllAsTouched();
+            this.error = 'Fill in the test settings, questions, and answer options.';
             return;
         }
-        this.saving = true;
-        this.error = '';
-        const formValue = this.form.getRawValue();
-        const payload = {
-            title: formValue.title,
-            description: formValue.description,
-            difficulty: formValue.difficulty,
-            time_limit_minutes: Number(formValue.time_limit_minutes),
-            status: 'published' as const,
-            questions: formValue.questions.map((question) => ({
+        const values = this.form.getRawValue();
+        const payload: TestInput = {
+            ...values,
+            questions: values.questions.map((question) => ({
                 question_text: question.text,
-                points: 1,
-                options: question.options.map((option, index) => ({
-                    option_text: option.text,
+                question_type: question.question_type,
+                points: question.points,
+                options: question.question_type === 'text' ? [] : question.options.map((option, index) => ({
+                    option_text: option,
                     is_correct: index === question.correct,
                 })),
             })),
         };
-        this.auth.createTest(payload).subscribe({
-            next: () => {
-                this.saving = false;
-                this.router.navigate(['/teacher/tests']);
-            },
+        this.saving = true;
+        this.error = '';
+        const request = this.testId ? this.auth.editTest(this.testId, payload) : this.auth.createTest(payload);
+        request.subscribe({
+            next: () => this.router.navigate(['/teacher/tests']),
             error: (response) => {
                 this.saving = false;
-                this.error = this.describeError(response.error);
+                const errors = response.error;
+                this.error = errors?.detail || (errors?.questions
+                    ? 'Check the questions and mark one correct option for each multiple-choice question.'
+                    : 'The test could not be saved. Check the test settings and try again.');
             },
         });
     }
-    private createQuestionGroup() {
-        return this.formBuilder.nonNullable.group({
-            text: ['', Validators.required],
-            correct: [0],
-            options: this.formBuilder.array([
-                this.createOptionGroup(),
-                this.createOptionGroup(),
-                this.createOptionGroup(),
-                this.createOptionGroup(),
-            ]),
+
+    private createQuestion(question?: Question) {
+        const options = this.builder.array(
+            question?.options.length
+                ? question.options.map((option) => this.createOption(option.option_text))
+                : [this.createOption(), this.createOption()],
+        );
+        while (options.length < 2) options.push(this.createOption());
+        if (question?.question_type === 'text') options.disable();
+        return this.builder.group({
+            text: [question?.question_text ?? '', Validators.required],
+            question_type: this.builder.control<Question['question_type']>(question?.question_type ?? 'multiple_choice'),
+            points: [question?.points ?? 1, [Validators.required, Validators.min(0), Validators.max(9999)]],
+            correct: Math.max(0, question?.options.findIndex((option) => option.is_correct) ?? 0),
+            options,
         });
     }
-    private createOptionGroup() {
-        return this.formBuilder.nonNullable.group({
-            text: ['', Validators.required],
-        });
-    }
-    private describeError(errors: any): string {
-        if (errors?.questions) {
-            return 'Check your questions: each needs text, at least two answer options, and exactly one correct answer.';
-        }
-        if (errors?.title) {
-            return 'Please enter a valid test title.';
-        }
-        if (errors?.time_limit_minutes) {
-            return 'The time limit must be at least one minute.';
-        }
-        return errors?.detail || 'The test could not be saved. Please check your connection and try again.';
+
+    private createOption(text = '') {
+        return this.builder.control(text, [Validators.required, Validators.maxLength(500)]);
     }
 }

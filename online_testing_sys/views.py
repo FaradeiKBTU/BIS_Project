@@ -1,13 +1,17 @@
 
 from django.shortcuts import get_object_or_404
 from django.db import transaction
-from django.db.models import Avg, Count, Q
+from django.db.models import Count, Prefetch, Q
+from django.db.models.deletion import ProtectedError
+from django.http import FileResponse, Http404
 
 from rest_framework import generics, status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import BasePermission, IsAuthenticated
-from rest_framework.authentication import BasicAuthentication
+from rest_framework.authentication import BasicAuthentication, TokenAuthentication
+from rest_framework.authtoken.models import Token
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from django.contrib.auth import authenticate
 from django.contrib.auth.tokens import default_token_generator
@@ -18,6 +22,7 @@ from django.utils.http import urlsafe_base64_encode
 from datetime import timedelta
 from django.utils import timezone
 import logging
+from .attempts import public_questions, snapshot_questions, update_score
 from .achievements import get_student_achievements
 from .ai_service import AIError, generate_questions, teacher_advice
 from .serializers import UserSerializer
@@ -34,6 +39,7 @@ from .models import (
     TestAttempt,
     StudentAnswer,
     LevelAssessmentAttempt,
+    StudyMaterial,
 )
 from .serializers import (
     TestSerializer,
@@ -42,6 +48,8 @@ from .serializers import (
     TestAttemptSerializer,
     StudentAnswerSerializer,
     SubmitAttemptSerializer,
+    AnswerGradeSerializer,
+    StudyMaterialSerializer,
 )
 
 
@@ -51,7 +59,7 @@ password_reset_logger = logging.getLogger(__name__)
 
 
 def attempt_deadline_passed(attempt):
-    deadline = attempt.started_at + timedelta(minutes=attempt.test.time_limit_minutes)
+    deadline = attempt.started_at + timedelta(minutes=attempt.time_limit_minutes)
     return timezone.now() >= deadline
 
 @api_view(["POST"])
@@ -63,7 +71,16 @@ def api_login(request):
     user = authenticate(request, username=username, password=password)
     if user is None:
         return Response({"detail": "Invalid username or password."}, status=401)
-    return Response(UserSerializer(user).data)
+    token, _ = Token.objects.get_or_create(user=user)
+    return Response({**UserSerializer(user).data, "token": token.key})
+
+
+@api_view(["POST"])
+@authentication_classes([TokenAuthentication])
+@permission_classes([IsAuthenticated])
+def api_logout(request):
+    request.auth.delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @api_view(["POST"])
@@ -116,11 +133,12 @@ def password_reset_confirm(request):
     user = serializer.validated_data["user"]
     user.set_password(serializer.validated_data["new_password"])
     user.save(update_fields=["password"])
+    Token.objects.filter(user=user).delete()
     return Response({"detail": "Password reset successfully."})
 
 
 @api_view(["POST"])
-@authentication_classes([BasicAuthentication])
+@authentication_classes([TokenAuthentication, BasicAuthentication])
 @permission_classes([IsAuthenticated])
 def password_change(request):
     serializer = PasswordChangeSerializer(
@@ -131,6 +149,7 @@ def password_change(request):
     user = request.user
     user.set_password(serializer.validated_data["new_password"])
     user.save(update_fields=["password"])
+    Token.objects.filter(user=user).delete()
     return Response({"detail": "Password changed successfully."})
 
 
@@ -152,7 +171,7 @@ class IsStudent(BasePermission):
 
 class AccountListView(generics.ListAPIView):
     serializer_class = UserSerializer
-    authentication_classes = [BasicAuthentication]
+    authentication_classes = [TokenAuthentication, BasicAuthentication]
     permission_classes = [IsAuthenticated, IsTeacher]
 
     def get_queryset(self):
@@ -160,7 +179,7 @@ class AccountListView(generics.ListAPIView):
 
 
 class CurrentAccountView(APIView):
-    authentication_classes = [BasicAuthentication]
+    authentication_classes = [TokenAuthentication, BasicAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -221,6 +240,7 @@ class StudentLevelAssessmentView(APIView):
             pool = list(Question.objects.filter(
                 test__status=Test.Status.PUBLISHED,
                 test__difficulty=difficulty,
+                archived=False,
                 question_type=Question.QuestionType.MULTIPLE_CHOICE,
             ).select_related("test").prefetch_related("options").order_by("?")[:30])
             pool = [question for question in pool if len(question.options.all()) >= 2]
@@ -315,6 +335,13 @@ class IsTeacherOwner(BasePermission):
 
 # ---------- Tests ----------
 
+def tests_with_active_questions(queryset):
+    return queryset.select_related("created_by").prefetch_related(Prefetch(
+        "questions",
+        queryset=Question.objects.filter(archived=False).order_by("pk").prefetch_related("options"),
+        to_attr="active_questions",
+    ))
+
 class TestListCreateView(generics.ListCreateAPIView):
     serializer_class = TestSerializer
     permission_classes = [IsAuthenticated]
@@ -328,13 +355,8 @@ class TestListCreateView(generics.ListCreateAPIView):
         user = self.request.user
 
         if user.role == User.Role.TEACHER:
-            return Test.objects.filter(
-                created_by=user
-            ).prefetch_related("questions__options")
-
-        return Test.objects.filter(
-            status=Test.Status.PUBLISHED
-        ).prefetch_related("questions__options")
+            return tests_with_active_questions(Test.objects.filter(created_by=user))
+        return tests_with_active_questions(Test.objects.filter(status=Test.Status.PUBLISHED))
 
     def get_permissions(self):
         if self.request.method == "POST":
@@ -350,17 +372,23 @@ class TestDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAuthenticated]
     lookup_field = "test_id"
 
+    def get_serializer_class(self):
+        if self.request.method in ["PUT", "PATCH"]:
+            return TestCreateSerializer
+        return TestSerializer
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response({"detail": "A test with attempts cannot be deleted."}, status=409)
+
     def get_queryset(self):
         user = self.request.user
 
         if user.role == User.Role.TEACHER:
-            return Test.objects.filter(
-                created_by=user
-            ).prefetch_related("questions__options")
-
-        return Test.objects.filter(
-            status=Test.Status.PUBLISHED
-        ).prefetch_related("questions__options")
+            return tests_with_active_questions(Test.objects.filter(created_by=user))
+        return tests_with_active_questions(Test.objects.filter(status=Test.Status.PUBLISHED))
 
     def get_permissions(self):
         if self.request.method in ["PUT", "PATCH", "DELETE"]:
@@ -391,7 +419,7 @@ class QuestionListCreateView(generics.ListCreateAPIView):
             return Question.objects.none()
 
         return Question.objects.filter(
-            test=test
+            test=test, archived=False
         ).prefetch_related("options")
 
     def get_permissions(self):
@@ -428,7 +456,7 @@ class QuestionDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_queryset(self):
         user = self.request.user
-        queryset = Question.objects.select_related("test").prefetch_related(
+        queryset = Question.objects.filter(archived=False).select_related("test").prefetch_related(
             "options"
         )
 
@@ -457,7 +485,8 @@ class QuestionDetailView(generics.RetrieveUpdateDestroyAPIView):
             raise PermissionDenied(
                 "You cannot delete another teacher's question."
             )
-        instance.delete()
+        instance.archived = True
+        instance.save(update_fields=["archived"])
 
 
 # ---------- Starting a test attempt ----------
@@ -465,52 +494,33 @@ class QuestionDetailView(generics.RetrieveUpdateDestroyAPIView):
 class StartAttemptView(APIView):
     permission_classes = [IsAuthenticated, IsStudent]
 
+    @transaction.atomic
     def post(self, request, test_id):
-        test = get_object_or_404(
-            Test,
-            test_id=test_id,
-            status=Test.Status.PUBLISHED,
-        )
+        test = get_object_or_404(Test.objects.select_for_update(), pk=test_id)
+        attempts = TestAttempt.objects.filter(student=request.user, test=test)
+        attempt = attempts.filter(status=TestAttempt.Status.IN_PROGRESS).order_by("-pk").first()
+        if attempt:
+            return Response(self.take_payload(attempt))
 
-        # Business rule: no retake after a submitted attempt.
-        submitted_attempt_exists = TestAttempt.objects.filter(
-            student=request.user,
-            test=test,
-            status=TestAttempt.Status.SUBMITTED,
-        ).exists()
+        if test.status != Test.Status.PUBLISHED:
+            raise Http404
+        if attempts.count() >= test.max_attempts:
+            return Response({"detail": "You have used all available attempts."}, status=400)
 
-        if submitted_attempt_exists:
-            return Response(
-                {
-                    "detail": (
-                        "You have already submitted this test "
-                        "and cannot retake it."
-                    )
-                },
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        existing_attempt = TestAttempt.objects.filter(
-            student=request.user,
-            test=test,
-            status=TestAttempt.Status.IN_PROGRESS,
-        ).first()
-
-        if existing_attempt:
-            return Response(
-                TestAttemptSerializer(existing_attempt).data,
-                status=status.HTTP_200_OK,
-            )
-
+        questions = snapshot_questions(test)
+        if not questions:
+            return Response({"detail": "This test has no questions yet."}, status=400)
         attempt = TestAttempt.objects.create(
             student=request.user,
             test=test,
+            test_title=test.title,
+            time_limit_minutes=test.time_limit_minutes,
+            question_snapshot=questions,
         )
+        return Response(self.take_payload(attempt), status=status.HTTP_201_CREATED)
 
-        return Response(
-            TestAttemptSerializer(attempt).data,
-            status=status.HTTP_201_CREATED,
-        )
+    def take_payload(self, attempt):
+        return {**TestAttemptSerializer(attempt).data, "questions": public_questions(attempt)}
 
 
 # ---------- Answers in an attempt ----------
@@ -519,9 +529,10 @@ class AttemptAnswerListCreateView(generics.ListCreateAPIView):
     serializer_class = StudentAnswerSerializer
     permission_classes = [IsAuthenticated, IsStudent]
 
-    def get_attempt(self):
+    def get_attempt(self, lock=False):
+        queryset = TestAttempt.objects.select_for_update() if lock else TestAttempt.objects.all()
         return get_object_or_404(
-            TestAttempt,
+            queryset,
             attempt_id=self.kwargs["attempt_id"],
             student=self.request.user,
         )
@@ -532,8 +543,9 @@ class AttemptAnswerListCreateView(generics.ListCreateAPIView):
             attempt=attempt
         ).select_related("question", "selected_option")
 
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
-        attempt = self.get_attempt()
+        attempt = self.get_attempt(lock=True)
 
         if attempt.status != TestAttempt.Status.IN_PROGRESS:
             return Response(
@@ -590,9 +602,14 @@ class AttemptAnswerDetailView(generics.RetrieveUpdateAPIView):
             attempt__status=TestAttempt.Status.IN_PROGRESS,
         )
 
+    @transaction.atomic
     def update(self, request, *args, **kwargs):
+        attempt = get_object_or_404(
+            TestAttempt.objects.select_for_update(), pk=self.kwargs["attempt_id"],
+            student=request.user, status=TestAttempt.Status.IN_PROGRESS,
+        )
         answer = self.get_object()
-        if attempt_deadline_passed(answer.attempt):
+        if attempt_deadline_passed(attempt):
             return Response(
                 {"detail": "The time limit has expired. Submit the attempt to see your result."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -623,6 +640,7 @@ class AnswerOptionListCreateView(generics.ListCreateAPIView):
         return get_object_or_404(
             Question.objects.select_related("test"),
             question_id=self.kwargs["question_id"],
+            archived=False,
         )
 
     def get_queryset(self):
@@ -667,6 +685,7 @@ class AnswerOptionListCreateView(generics.ListCreateAPIView):
 class SubmitAttemptView(APIView):
     permission_classes = [IsAuthenticated, IsStudent]
 
+    @transaction.atomic
     def post(self, request, attempt_id):
         serializer = SubmitAttemptSerializer(
             data={"attempt_id": attempt_id},
@@ -690,7 +709,7 @@ class MyAttemptsView(generics.ListAPIView):
     def get_queryset(self):
         return TestAttempt.objects.filter(
             student=self.request.user
-        ).select_related("student", "test")
+        ).select_related("student", "test").prefetch_related("answers").order_by("-started_at", "-pk")
 
 
 class TeacherTestResultsView(generics.ListAPIView):
@@ -707,7 +726,87 @@ class TeacherTestResultsView(generics.ListAPIView):
         return TestAttempt.objects.filter(
             test=test,
             status=TestAttempt.Status.SUBMITTED,
-        ).select_related("student", "test")
+        ).select_related("student", "test").prefetch_related("answers").order_by("-started_at", "-pk")
+
+
+def get_visible_attempt(user, attempt_id, lock=False):
+    queryset = TestAttempt.objects.filter(pk=attempt_id, status=TestAttempt.Status.SUBMITTED)
+    if user.role == User.Role.TEACHER:
+        queryset = queryset.filter(test__created_by=user)
+    else:
+        queryset = queryset.filter(student=user)
+    if lock:
+        queryset = queryset.select_for_update()
+    return get_object_or_404(queryset)
+
+
+def attempt_review_payload(attempt):
+    serialized = StudentAnswerSerializer(attempt.answers.all(), many=True).data
+    by_question = {answer["question"]: answer for answer in serialized}
+    return {
+        **TestAttemptSerializer(attempt).data,
+        "questions": public_questions(attempt),
+        "answers": by_question,
+    }
+
+
+class AttemptReviewView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, attempt_id):
+        return Response(attempt_review_payload(get_visible_attempt(request.user, attempt_id)))
+
+
+class GradeAnswerView(APIView):
+    permission_classes = [IsAuthenticated, IsTeacher]
+
+    @transaction.atomic
+    def patch(self, request, attempt_id, answer_id):
+        attempt = get_visible_attempt(request.user, attempt_id, lock=True)
+        answer = get_object_or_404(attempt.answers, pk=answer_id)
+        question = next(
+            (item for item in attempt.question_snapshot if item["question_id"] == answer.question_id),
+            None,
+        )
+        if not question or question["question_type"] != Question.QuestionType.TEXT:
+            return Response({"detail": "Only open answers can be graded manually."}, status=400)
+        if not (answer.answer_text or "").strip():
+            return Response({"detail": "There is no answer to grade."}, status=400)
+
+        serializer = AnswerGradeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        answer.is_correct = serializer.validated_data["is_correct"]
+        answer.points_awarded = question["points"] if answer.is_correct else 0
+        answer.save(update_fields=["is_correct", "points_awarded"])
+        update_score(attempt)
+        attempt.save(update_fields=["score"])
+        return Response(attempt_review_payload(attempt))
+
+
+class StudyMaterialListView(generics.ListCreateAPIView):
+    serializer_class = StudyMaterialSerializer
+    parser_classes = [MultiPartParser, FormParser]
+    queryset = StudyMaterial.objects.select_related("uploaded_by").order_by("-uploaded_at")
+
+    def get_permissions(self):
+        return [IsAuthenticated(), IsTeacher()] if self.request.method == "POST" else [IsAuthenticated()]
+
+    def perform_create(self, serializer):
+        serializer.save(uploaded_by=self.request.user)
+
+
+class StudyMaterialDownloadView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, material_id):
+        material = get_object_or_404(StudyMaterial, pk=material_id)
+        try:
+            file = material.file.open("rb")
+        except FileNotFoundError as exc:
+            raise Http404 from exc
+        response = FileResponse(file, as_attachment=True, filename=material.original_name)
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
 # ---------- AI helpers for teachers ----------
@@ -746,7 +845,7 @@ class TeacherAdviceView(APIView):
             )
         scores = [float(score) for score in attempts.values_list("score", flat=True)]
         per_question = (
-            StudentAnswer.objects.filter(attempt__in=attempts)
+            StudentAnswer.objects.filter(attempt__in=attempts, is_correct__isnull=False)
             .values("question_id", "question__question_text")
             .annotate(total=Count("pk"), wrong=Count("pk", filter=Q(is_correct=False)))
         )
@@ -764,7 +863,7 @@ class TeacherAdviceView(APIView):
         stats = {
             "test_title": test.title,
             "declared_difficulty": test.difficulty,
-            "questions_in_test": test.questions.count(),
+            "questions_in_test": test.questions.filter(archived=False).count(),
             "submitted_attempts": attempts_count,
             "average_score_percent": round(sum(scores) / len(scores), 1),
             "min_score": min(scores),

@@ -12,6 +12,9 @@ import { ResetPasswordComponent } from './reset-password.component';
 import { ChangePasswordComponent } from './change-password.component';
 import { AchievementsComponent } from './achievements.component';
 import { LevelAssessmentComponent } from './level-assessment.component';
+import { AttemptsComponent } from './attempts.component';
+import { AttemptDetailComponent } from './attempt-detail.component';
+import { MaterialsComponent } from './materials.component';
 export const routes: Routes = [
     { path: '', component: HomeComponent },
     { path: 'login', component: LoginComponent },
@@ -26,5 +29,10 @@ export const routes: Routes = [
     { path: 'tests/:testId', component: TakeTestComponent, canActivate: [roleGuard('student')] },
     { path: 'teacher/tests', component: TestsComponent, canActivate: [roleGuard('teacher')] },
     { path: 'teacher/tests/create', component: CreateTestComponent, canActivate: [roleGuard('teacher')] },
+    { path: 'teacher/tests/:testId/edit', component: CreateTestComponent, canActivate: [roleGuard('teacher')] },
+    { path: 'teacher/tests/:testId/attempts', component: AttemptsComponent, canActivate: [roleGuard('teacher')] },
+    { path: 'attempts', component: AttemptsComponent, canActivate: [roleGuard('student')] },
+    { path: 'attempts/:attemptId', component: AttemptDetailComponent, canActivate: [authGuard] },
+    { path: 'materials', component: MaterialsComponent, canActivate: [authGuard] },
     { path: '**', redirectTo: '' }
 ];

@@ -25,6 +25,9 @@
       Create test
     </a>
     }
+    @if (auth.isLoggedIn) {
+      <a routerLink="/materials" routerLinkActive="active">Materials</a>
+    }
     <a routerLink="/accounts" routerLinkActive="active">
       Accounts
     </a>

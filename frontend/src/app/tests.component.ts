@@ -12,7 +12,8 @@ export class TestsComponent implements OnInit {
     private readonly auth = inject(AuthService);
     readonly isTeacher = this.auth.user?.role === 'teacher';
     tests: TestItem[] = [];
-    completed = new Set<number>();
+    attempts: Attempt[] = [];
+    attemptsLoaded = false;
     proficiencyLevel = this.auth.user?.proficiency_level ?? 'unknown';
     loading = true;
     error = '';
@@ -32,11 +33,10 @@ export class TestsComponent implements OnInit {
                 if (!this.isTeacher) {
                     this.auth.myAttempts().subscribe({
                         next: (attempts) => {
-                            this.completed = new Set(attempts
-                                .filter((attempt: Attempt) => attempt.status === 'submitted')
-                                .map((attempt: Attempt) => attempt.test));
+                            this.attempts = attempts;
+                            this.attemptsLoaded = true;
                         },
-                        error: () => { },
+                        error: () => { this.error = 'Your attempts could not be loaded. Refresh to try again.'; },
                     });
                 }
             },
@@ -60,8 +60,12 @@ export class TestsComponent implements OnInit {
         });
     }
 
-    isComplete(testId: number): boolean {
-        return this.completed.has(testId);
+    attemptsUsed(testId: number): number {
+        return this.attempts.filter((attempt) => attempt.test === testId && attempt.status === 'submitted').length;
+    }
+
+    canResume(testId: number): boolean {
+        return this.attempts.some((attempt) => attempt.test === testId && attempt.status === 'in_progress');
     }
 
     get proficiencyLabel(): string {

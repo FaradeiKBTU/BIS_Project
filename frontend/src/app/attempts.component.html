@@ -1,0 +1,26 @@
+<section class="accounts-page">
+  <a class="back-link" [routerLink]="testId ? '/teacher/tests' : '/tests'">Back to tests</a>
+  <h1>{{ testId ? 'Student results' : 'Attempt history' }}</h1>
+  @if (loading) {
+    <p class="loading">Loading attempts...</p>
+  } @else if (error) {
+    <p class="notice" role="alert">{{ error }}</p>
+  } @else if (!attempts.length) {
+    <p class="notice">There are no submitted attempts yet.</p>
+  }
+  <div class="record-list">
+    @for (attempt of attempts; track attempt.attempt_id) {
+      <article class="record-card record-row">
+        <div>
+          <h2>{{ attempt.test_title }}</h2>
+          <p>
+            @if (testId) { {{ attempt.student.username }} &middot; }
+            {{ attempt.submitted_at | date:'medium' }} &middot; {{ attempt.score }}%
+            @if (attempt.pending_review) { &middot; {{ attempt.pending_review }} awaiting grading }
+          </p>
+        </div>
+        <a class="button button-dark" [routerLink]="['/attempts', attempt.attempt_id]">View attempt</a>
+      </article>
+    }
+  </div>
+</section>

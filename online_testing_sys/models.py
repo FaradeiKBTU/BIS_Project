@@ -64,6 +64,10 @@ class Test(models.Model):
         default=Status.DRAFT,
     )
 
+    max_attempts = models.PositiveSmallIntegerField(
+        default=1, validators=[MinValueValidator(1), MaxValueValidator(20)]
+    )
+
     def clean(self):
         super().clean()
         if self.created_by_id and self.created_by.role != User.Role.TEACHER:
@@ -86,6 +90,7 @@ class Question(models.Model):
         on_delete=models.CASCADE,
         related_name="questions",
     )
+    archived = models.BooleanField(default=False)
     question_text = models.TextField()
     question_type = models.CharField(
         max_length=30,
@@ -131,6 +136,9 @@ class TestAttempt(models.Model):
         on_delete=models.PROTECT,
         related_name="test_attempts",
     )
+    test_title = models.CharField(max_length=150, blank=True)
+    time_limit_minutes = models.PositiveIntegerField(default=0)
+    question_snapshot = models.JSONField(default=list)
     started_at = models.DateTimeField(auto_now_add=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     score = models.DecimalField(
@@ -242,3 +250,13 @@ class StudentAnswer(models.Model):
             f"Answer by {self.attempt.student.username} "
             f"to question {self.question_id}"
         )
+
+
+class StudyMaterial(models.Model):
+    id = models.AutoField(primary_key=True)
+    title = models.CharField(max_length=150)
+    description = models.TextField(blank=True)
+    file = models.FileField(upload_to="study_materials/%Y/%m/")
+    original_name = models.CharField(max_length=255)
+    uploaded_by = models.ForeignKey(User, on_delete=models.PROTECT)
+    uploaded_at = models.DateTimeField(auto_now_add=True)

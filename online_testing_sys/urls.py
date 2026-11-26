@@ -3,6 +3,7 @@ from django.urls import path
 
 from .views import (
     api_login,
+    api_logout,
     api_register,
     password_reset_request,
     password_reset_confirm,
@@ -24,9 +25,18 @@ from .views import (
     TeacherTestResultsView,
     AIGenerateQuestionsView,
     TeacherAdviceView,
+    AttemptReviewView,
+    GradeAnswerView,
+    StudyMaterialListView,
+    StudyMaterialDownloadView,
 )
 
 urlpatterns = [
+    path("auth/logout/", api_logout, name="api-logout"),
+    path("attempts/<int:attempt_id>/", AttemptReviewView.as_view(), name="attempt-review"),
+    path("attempts/<int:attempt_id>/grade/<int:answer_id>/", GradeAnswerView.as_view(), name="grade-answer"),
+    path("materials/", StudyMaterialListView.as_view(), name="materials"),
+    path("materials/<int:material_id>/download/", StudyMaterialDownloadView.as_view(), name="material-download"),
     path("auth/login/", api_login, name="api-login"),
     path("auth/register/", api_register, name="api-register"),
     path("auth/password-reset/", password_reset_request, name="password-reset-request"),

@@ -2,7 +2,7 @@ import { Component, inject, OnDestroy, OnInit } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { catchError, concatMap, forkJoin, of, timer } from 'rxjs';
-import { AuthService, Attempt, SavedAnswer, TestItem } from './auth.service';
+import { AuthService, Attempt, SavedAnswer, Question } from './auth.service';
 
 interface AttemptDraft {
     selected: Record<number, number>;
@@ -23,7 +23,7 @@ export class TakeTestComponent implements OnInit, OnDestroy {
     private readonly answerTimers = new Map<number, ReturnType<typeof setTimeout>>();
     private readonly savingQuestions = new Set<number>();
 
-    test: TestItem | null = null;
+    test: (Attempt & { questions: Question[] }) | null = null;
     attempt: Attempt | null = null;
     result: Attempt | null = null;
     selected: Record<number, number> = {};
@@ -36,12 +36,9 @@ export class TakeTestComponent implements OnInit, OnDestroy {
 
     ngOnInit(): void {
         const testId = Number(this.route.snapshot.paramMap.get('testId'));
-        this.auth.test(testId).pipe(
-            concatMap((test) => {
-                this.test = test;
-                return this.auth.startAttempt(testId);
-            }),
+        this.auth.startAttempt(testId).pipe(
             concatMap((attempt) => {
+                this.test = attempt;
                 this.attempt = attempt;
                 return this.auth.answers(attempt.attempt_id);
             }),
@@ -102,6 +99,7 @@ export class TakeTestComponent implements OnInit, OnDestroy {
 
     submit(automatic = false): void {
         if (!this.test || !this.attempt || this.saving || this.result) return;
+        automatic ||= this.remainingSeconds === 0;
         if (!automatic) {
             const unanswered = this.test.questions.find((question) => question.question_type === 'multiple_choice'
                 ? !this.selected[question.question_id]
@@ -130,7 +128,7 @@ export class TakeTestComponent implements OnInit, OnDestroy {
             // At timeout, the server may reject an autosave that arrived after the
             // deadline. Submit all answers already stored on the attempt regardless.
             catchError((response) => {
-                if (automatic) return of([] as Array<SavedAnswer | null>);
+                if (automatic || this.remainingSeconds === 0) return of([] as Array<SavedAnswer | null>);
                 throw response;
             }),
             concatMap(() => this.auth.submitAttempt(this.attempt!.attempt_id)),
@@ -187,6 +185,11 @@ export class TakeTestComponent implements OnInit, OnDestroy {
         const optionId = this.selected[questionId] ?? null;
         const answerText = question.question_type === 'text' ? this.textAnswers[questionId] : null;
         const existing = this.saved[questionId];
+        if (existing && existing.selected_option === optionId
+            && (existing.answer_text ?? '') === (answerText?.trim() ?? '')) {
+            this.savingQuestions.delete(questionId);
+            return of(existing);
+        }
         const request = existing
             ? this.auth.updateAnswer(this.attempt.attempt_id, existing.student_answer_id, optionId, answerText)
             : this.auth.saveAnswer(this.attempt.attempt_id, questionId, optionId, answerText);
@@ -194,7 +197,7 @@ export class TakeTestComponent implements OnInit, OnDestroy {
         return request.pipe(
             concatMap((answer) => {
                 this.saved[questionId] = answer;
-                const changedDuringSave = this.selected[questionId] !== optionId
+                const changedDuringSave = (this.selected[questionId] ?? null) !== optionId
                     || (question.question_type === 'text' && this.textAnswers[questionId] !== answerText);
                 this.savingQuestions.delete(questionId);
                 return changedDuringSave ? this.persistAnswer(questionId) : of(answer);
