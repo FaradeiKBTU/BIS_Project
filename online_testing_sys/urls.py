@@ -22,6 +22,8 @@ from .views import (
     SubmitAttemptView,
     MyAttemptsView,
     TeacherTestResultsView,
+    AIGenerateQuestionsView,
+    TeacherAdviceView,
 )
 
 urlpatterns = [
@@ -94,4 +96,8 @@ urlpatterns = [
         TeacherTestResultsView.as_view(),
         name="teacher-test-results",
     ),
+
+    # AI for teachers
+    path("ai/generate-questions/", AIGenerateQuestionsView.as_view(), name="ai-generate-questions"),
+    path("tests/<int:test_id>/advice/", TeacherAdviceView.as_view(), name="teacher-advice"),
 ]

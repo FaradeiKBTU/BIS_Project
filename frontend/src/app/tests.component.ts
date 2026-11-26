@@ -16,6 +16,8 @@ export class TestsComponent implements OnInit {
     proficiencyLevel = this.auth.user?.proficiency_level ?? 'unknown';
     loading = true;
     error = '';
+    advice: Record<number, string> = {};
+    adviceLoading: Record<number, boolean> = {};
     ngOnInit(): void {
         if (!this.isTeacher) {
             this.auth.currentAccount().subscribe({
@@ -46,6 +48,18 @@ export class TestsComponent implements OnInit {
             },
         });
     }
+    getAdvice(testId: number): void {
+        if (this.adviceLoading[testId]) return;
+        this.adviceLoading[testId] = true;
+        this.auth.aiTeacherAdvice(testId).subscribe({
+            next: (res) => { this.advice[testId] = res.advice; this.adviceLoading[testId] = false; },
+            error: (response) => {
+                this.advice[testId] = response.error?.detail || 'Could not get advice right now.';
+                this.adviceLoading[testId] = false;
+            },
+        });
+    }
+
     isComplete(testId: number): boolean {
         return this.completed.has(testId);
     }

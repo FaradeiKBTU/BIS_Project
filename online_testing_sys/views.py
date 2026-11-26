@@ -1,6 +1,7 @@
 
 from django.shortcuts import get_object_or_404
 from django.db import transaction
+from django.db.models import Avg, Count, Q
 
 from rest_framework import generics, status
 from rest_framework.views import APIView
@@ -18,6 +19,7 @@ from datetime import timedelta
 from django.utils import timezone
 import logging
 from .achievements import get_student_achievements
+from .ai_service import AIError, generate_questions, teacher_advice
 from .serializers import UserSerializer
 from .serializers import (
     RegistrationSerializer,
@@ -706,3 +708,70 @@ class TeacherTestResultsView(generics.ListAPIView):
             test=test,
             status=TestAttempt.Status.SUBMITTED,
         ).select_related("student", "test")
+
+
+# ---------- AI helpers for teachers ----------
+
+class AIGenerateQuestionsView(APIView):
+    permission_classes = [IsAuthenticated, IsTeacher]
+
+    def post(self, request):
+        topic = str(request.data.get("topic", "")).strip()
+        difficulty = request.data.get("difficulty", "intermediate")
+        if difficulty not in Test.Difficulty.values:
+            difficulty = Test.Difficulty.INTERMEDIATE
+        try:
+            count = max(1, min(int(request.data.get("count", 5)), 10))
+        except (TypeError, ValueError):
+            count = 5
+        if len(topic) < 3:
+            return Response({"detail": "Enter a topic (at least 3 characters)."}, status=400)
+        try:
+            return Response({"questions": generate_questions(topic[:200], difficulty, count)})
+        except AIError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+
+class TeacherAdviceView(APIView):
+    permission_classes = [IsAuthenticated, IsTeacher]
+
+    def get(self, request, test_id):
+        test = get_object_or_404(Test, test_id=test_id, created_by=request.user)
+        attempts = test.attempts.filter(status=TestAttempt.Status.SUBMITTED)
+        attempts_count = attempts.count()
+        if attempts_count < 2:
+            return Response(
+                {"detail": "Not enough data yet: at least 2 submitted attempts are needed."},
+                status=400,
+            )
+        scores = [float(score) for score in attempts.values_list("score", flat=True)]
+        per_question = (
+            StudentAnswer.objects.filter(attempt__in=attempts)
+            .values("question_id", "question__question_text")
+            .annotate(total=Count("pk"), wrong=Count("pk", filter=Q(is_correct=False)))
+        )
+        question_stats = sorted(
+            (
+                {
+                    "question": row["question__question_text"][:120],
+                    "answered": row["total"],
+                    "wrong_percent": round(100 * row["wrong"] / row["total"]) if row["total"] else 0,
+                }
+                for row in per_question
+            ),
+            key=lambda item: -item["wrong_percent"],
+        )
+        stats = {
+            "test_title": test.title,
+            "declared_difficulty": test.difficulty,
+            "questions_in_test": test.questions.count(),
+            "submitted_attempts": attempts_count,
+            "average_score_percent": round(sum(scores) / len(scores), 1),
+            "min_score": min(scores),
+            "max_score": max(scores),
+            "hardest_questions": question_stats[:5],
+        }
+        try:
+            return Response({"advice": teacher_advice(stats), "stats": stats})
+        except AIError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)

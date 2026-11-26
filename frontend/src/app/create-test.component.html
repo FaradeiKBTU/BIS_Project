@@ -61,6 +61,18 @@
           </p>
         </div>
       </div>
+      <div class="ai-box">
+        <strong>✨ Generate questions with AI</strong>
+        <div class="ai-row">
+          <input [value]="aiTopic" (input)="aiTopic = $any($event.target).value" placeholder="Topic, e.g. Past Simple vs Present Perfect">
+          <input type="number" min="1" max="10" [value]="aiCount" (input)="aiCount = +$any($event.target).value" class="ai-count">
+          <button type="button" class="button button-dark" (click)="generateWithAi()" [disabled]="aiLoading">
+            {{ aiLoading ? 'Generating…' : 'Generate' }}
+          </button>
+        </div>
+        @if (aiError) { <div class="notice">{{ aiError }}</div> }
+        <small>Uses the difficulty chosen above. Review and edit the questions before publishing.</small>
+      </div>
       <div formArrayName="questions" class="create-question-list">
         @for (group of questions.controls; track $index; let i = $index) {
         <article class="create-question" [formGroupName]="i">

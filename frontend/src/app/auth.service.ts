@@ -118,6 +118,12 @@ export class AuthService {
     submitLevelAssessment(attemptId: number, answers: Array<{ question_id: number; option_id: number }>): Observable<{ score: number; total: number; level: 'beginner' | 'intermediate' | 'advanced'; level_label: string }> {
         return this.http.post<{ score: number; total: number; level: 'beginner' | 'intermediate' | 'advanced'; level_label: string }>('/api/level-assessment/', { attempt_id: attemptId, answers }, { headers: this.headers() });
     }
+    aiGenerateQuestions(topic: string, difficulty: string, count: number): Observable<{ questions: { text: string; options: string[]; correct: number }[] }> {
+        return this.http.post<{ questions: { text: string; options: string[]; correct: number }[] }>('/api/ai/generate-questions/', { topic, difficulty, count }, { headers: this.headers() });
+    }
+    aiTeacherAdvice(testId: number): Observable<{ advice: string }> {
+        return this.http.get<{ advice: string }>(`/api/tests/${testId}/advice/`, { headers: this.headers() });
+    }
     tests(): Observable<TestItem[]> { return this.http.get<TestItem[]>('/api/tests/', { headers: this.headers() }); }
     test(id: number): Observable<TestItem> { return this.http.get<TestItem>(`/api/tests/${id}/`, { headers: this.headers() }); }
     myAttempts(): Observable<Attempt[]> { return this.http.get<Attempt[]>('/api/my-attempts/', { headers: this.headers() }); }

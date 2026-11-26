@@ -145,3 +145,7 @@ CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:4200",
 ]
 CORS_URLS_REGEX = r"^/api/.*$"
+
+# AI (Groq free tier). Get a key at https://console.groq.com/keys
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+AI_MODEL = os.environ.get("AI_MODEL", "llama-3.3-70b-versatile")

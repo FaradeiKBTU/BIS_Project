@@ -25,6 +25,10 @@ export class CreateTestComponent {
     });
     saving = false;
     error = '';
+    aiTopic = '';
+    aiCount = 5;
+    aiLoading = false;
+    aiError = '';
     get questions(): FormArray {
         return this.form.controls.questions;
     }
@@ -36,6 +40,37 @@ export class CreateTestComponent {
     }
     setCorrect(questionIndex: number, optionIndex: number): void {
         this.questions.at(questionIndex).get('correct')?.setValue(optionIndex);
+    }
+    generateWithAi(): void {
+        if (this.aiLoading) return;
+        if (this.aiTopic.trim().length < 3) {
+            this.aiError = 'Enter a topic first, e.g. "Present Perfect tense".';
+            return;
+        }
+        this.aiLoading = true;
+        this.aiError = '';
+        this.auth.aiGenerateQuestions(this.aiTopic.trim(), this.form.controls.difficulty.value, this.aiCount).subscribe({
+            next: ({ questions }) => {
+                // Replace the empty starter question, otherwise append.
+                const onlyEmptyStarter = this.questions.length === 1 && !this.questions.at(0).get('text')?.value;
+                if (onlyEmptyStarter) this.questions.clear();
+                for (const generated of questions) {
+                    const group = this.createQuestionGroup();
+                    group.patchValue({
+                        text: generated.text,
+                        correct: generated.correct,
+                        options: generated.options.map((text) => ({ text })),
+                    });
+                    this.questions.push(group);
+                }
+                if (!this.form.controls.title.value) this.form.controls.title.setValue(this.aiTopic.trim());
+                this.aiLoading = false;
+            },
+            error: (response) => {
+                this.aiError = response.error?.detail || 'AI generation failed. Please try again.';
+                this.aiLoading = false;
+            },
+        });
     }
     addQuestion(): void {
         this.questions.push(this.createQuestionGroup());

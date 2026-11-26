@@ -1,0 +1,388 @@
+diff --git a/core/settings.py b/core/settings.py
+index a10f5d3b..f53e6057 100644
+--- a/core/settings.py
++++ b/core/settings.py
+@@ -145,3 +145,7 @@ CORS_ALLOWED_ORIGINS = [
+     "http://127.0.0.1:4200",
+ ]
+ CORS_URLS_REGEX = r"^/api/.*$"
++
++# AI (Groq free tier). Get a key at https://console.groq.com/keys
++GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
++AI_MODEL = os.environ.get("AI_MODEL", "llama-3.3-70b-versatile")
+diff --git a/frontend/src/app/auth.service.ts b/frontend/src/app/auth.service.ts
+index 63dbfc5c..3b1b66a1 100644
+--- a/frontend/src/app/auth.service.ts
++++ b/frontend/src/app/auth.service.ts
+@@ -118,6 +118,12 @@ export class AuthService {
+     submitLevelAssessment(attemptId: number, answers: Array<{ question_id: number; option_id: number }>): Observable<{ score: number; total: number; level: 'beginner' | 'intermediate' | 'advanced'; level_label: string }> {
+         return this.http.post<{ score: number; total: number; level: 'beginner' | 'intermediate' | 'advanced'; level_label: string }>('/api/level-assessment/', { attempt_id: attemptId, answers }, { headers: this.headers() });
+     }
++    aiGenerateQuestions(topic: string, difficulty: string, count: number): Observable<{ questions: { text: string; options: string[]; correct: number }[] }> {
++        return this.http.post<{ questions: { text: string; options: string[]; correct: number }[] }>('/api/ai/generate-questions/', { topic, difficulty, count }, { headers: this.headers() });
++    }
++    aiTeacherAdvice(testId: number): Observable<{ advice: string }> {
++        return this.http.get<{ advice: string }>(`/api/tests/${testId}/advice/`, { headers: this.headers() });
++    }
+     tests(): Observable<TestItem[]> { return this.http.get<TestItem[]>('/api/tests/', { headers: this.headers() }); }
+     test(id: number): Observable<TestItem> { return this.http.get<TestItem>(`/api/tests/${id}/`, { headers: this.headers() }); }
+     myAttempts(): Observable<Attempt[]> { return this.http.get<Attempt[]>('/api/my-attempts/', { headers: this.headers() }); }
+diff --git a/frontend/src/app/create-test.component.css b/frontend/src/app/create-test.component.css
+index 93f39746..a88b618b 100644
+--- a/frontend/src/app/create-test.component.css
++++ b/frontend/src/app/create-test.component.css
+@@ -191,3 +191,8 @@
+     flex-direction: column;
+   }
+ }
++
++.ai-box { border: 1px dashed currentColor; border-radius: 12px; padding: 16px; margin-bottom: 20px; display: grid; gap: 10px; }
++.ai-row { display: flex; gap: 10px; flex-wrap: wrap; }
++.ai-row input:first-child { flex: 1 1 260px; }
++.ai-count { width: 70px; }
+diff --git a/frontend/src/app/create-test.component.html b/frontend/src/app/create-test.component.html
+index b6745c68..d73d8e50 100644
+--- a/frontend/src/app/create-test.component.html
++++ b/frontend/src/app/create-test.component.html
+@@ -61,6 +61,18 @@
+           </p>
+         </div>
+       </div>
++      <div class="ai-box">
++        <strong>✨ Generate questions with AI</strong>
++        <div class="ai-row">
++          <input [value]="aiTopic" (input)="aiTopic = $any($event.target).value" placeholder="Topic, e.g. Past Simple vs Present Perfect">
++          <input type="number" min="1" max="10" [value]="aiCount" (input)="aiCount = +$any($event.target).value" class="ai-count">
++          <button type="button" class="button button-dark" (click)="generateWithAi()" [disabled]="aiLoading">
++            {{ aiLoading ? 'Generating…' : 'Generate' }}
++          </button>
++        </div>
++        @if (aiError) { <div class="notice">{{ aiError }}</div> }
++        <small>Uses the difficulty chosen above. Review and edit the questions before publishing.</small>
++      </div>
+       <div formArrayName="questions" class="create-question-list">
+         @for (group of questions.controls; track $index; let i = $index) {
+         <article class="create-question" [formGroupName]="i">
+diff --git a/frontend/src/app/create-test.component.ts b/frontend/src/app/create-test.component.ts
+index 203bdc9f..b6303c7e 100644
+--- a/frontend/src/app/create-test.component.ts
++++ b/frontend/src/app/create-test.component.ts
+@@ -25,6 +25,10 @@ export class CreateTestComponent {
+     });
+     saving = false;
+     error = '';
++    aiTopic = '';
++    aiCount = 5;
++    aiLoading = false;
++    aiError = '';
+     get questions(): FormArray {
+         return this.form.controls.questions;
+     }
+@@ -37,6 +41,37 @@ export class CreateTestComponent {
+     setCorrect(questionIndex: number, optionIndex: number): void {
+         this.questions.at(questionIndex).get('correct')?.setValue(optionIndex);
+     }
++    generateWithAi(): void {
++        if (this.aiLoading) return;
++        if (this.aiTopic.trim().length < 3) {
++            this.aiError = 'Enter a topic first, e.g. "Present Perfect tense".';
++            return;
++        }
++        this.aiLoading = true;
++        this.aiError = '';
++        this.auth.aiGenerateQuestions(this.aiTopic.trim(), this.form.controls.difficulty.value, this.aiCount).subscribe({
++            next: ({ questions }) => {
++                // Replace the empty starter question, otherwise append.
++                const onlyEmptyStarter = this.questions.length === 1 && !this.questions.at(0).get('text')?.value;
++                if (onlyEmptyStarter) this.questions.clear();
++                for (const generated of questions) {
++                    const group = this.createQuestionGroup();
++                    group.patchValue({
++                        text: generated.text,
++                        correct: generated.correct,
++                        options: generated.options.map((text) => ({ text })),
++                    });
++                    this.questions.push(group);
++                }
++                if (!this.form.controls.title.value) this.form.controls.title.setValue(this.aiTopic.trim());
++                this.aiLoading = false;
++            },
++            error: (response) => {
++                this.aiError = response.error?.detail || 'AI generation failed. Please try again.';
++                this.aiLoading = false;
++            },
++        });
++    }
+     addQuestion(): void {
+         this.questions.push(this.createQuestionGroup());
+     }
+diff --git a/frontend/src/app/tests.component.css b/frontend/src/app/tests.component.css
+index 7582aadb..99b22e92 100644
+--- a/frontend/src/app/tests.component.css
++++ b/frontend/src/app/tests.component.css
+@@ -168,3 +168,5 @@
+     min-height: 230px;
+   }
+ }
++
++.ai-advice { white-space: pre-wrap; margin-top: 12px; padding: 12px; border-radius: 10px; background: rgba(0,0,0,.05); font-size: .9rem; }
+diff --git a/frontend/src/app/tests.component.html b/frontend/src/app/tests.component.html
+index 49a9e85f..ee3b5267 100644
+--- a/frontend/src/app/tests.component.html
++++ b/frontend/src/app/tests.component.html
+@@ -73,6 +73,10 @@
+         <span>{{ test.questions.length }} question{{ test.questions.length === 1 ? '' : 's' }}</span><span>{{ test.time_limit_minutes }} min</span>
+       </div>
+       @if (isTeacher) { <span class="button button-quiet test-link">{{ test.questions.length }} questions configured</span>
++      <button type="button" class="button button-dark" (click)="getAdvice(test.test_id)" [disabled]="adviceLoading[test.test_id]">
++        {{ adviceLoading[test.test_id] ? 'Thinking…' : '✨ AI advice' }}
++      </button>
++      @if (advice[test.test_id]) { <div class="ai-advice">{{ advice[test.test_id] }}</div> }
+       }
+       @else if (isComplete(test.test_id)) {
+       <div class="test-complete">
+diff --git a/frontend/src/app/tests.component.ts b/frontend/src/app/tests.component.ts
+index ed68f289..6408510a 100644
+--- a/frontend/src/app/tests.component.ts
++++ b/frontend/src/app/tests.component.ts
+@@ -16,6 +16,8 @@ export class TestsComponent implements OnInit {
+     proficiencyLevel = this.auth.user?.proficiency_level ?? 'unknown';
+     loading = true;
+     error = '';
++    advice: Record<number, string> = {};
++    adviceLoading: Record<number, boolean> = {};
+     ngOnInit(): void {
+         if (!this.isTeacher) {
+             this.auth.currentAccount().subscribe({
+@@ -46,6 +48,18 @@ export class TestsComponent implements OnInit {
+             },
+         });
+     }
++    getAdvice(testId: number): void {
++        if (this.adviceLoading[testId]) return;
++        this.adviceLoading[testId] = true;
++        this.auth.aiTeacherAdvice(testId).subscribe({
++            next: (res) => { this.advice[testId] = res.advice; this.adviceLoading[testId] = false; },
++            error: (response) => {
++                this.advice[testId] = response.error?.detail || 'Could not get advice right now.';
++                this.adviceLoading[testId] = false;
++            },
++        });
++    }
++
+     isComplete(testId: number): boolean {
+         return this.completed.has(testId);
+     }
+diff --git a/online_testing_sys/ai_service.py b/online_testing_sys/ai_service.py
+new file mode 100644
+index 00000000..8d13744e
+--- /dev/null
++++ b/online_testing_sys/ai_service.py
+@@ -0,0 +1,94 @@
++"""Small LLM helper. Uses Groq (free tier, OpenAI-compatible API) via urllib,
++so no extra dependency is needed.
++
++Setup: get a free key at https://console.groq.com/keys and run
++    export GROQ_API_KEY="gsk_..."
++Optionally change the model: export AI_MODEL="llama-3.3-70b-versatile"
++"""
++import json
++import urllib.error
++import urllib.request
++
++from django.conf import settings
++
++API_URL = "https://api.groq.com/openai/v1/chat/completions"
++
++
++class AIError(Exception):
++    pass
++
++
++def _chat(system: str, prompt: str, *, json_mode: bool = False, max_tokens: int = 2000) -> str:
++    if not settings.GROQ_API_KEY:
++        raise AIError("AI is not configured: set the GROQ_API_KEY environment variable.")
++    body = {
++        "model": settings.AI_MODEL,
++        "messages": [
++            {"role": "system", "content": system},
++            {"role": "user", "content": prompt},
++        ],
++        "temperature": 0.4,
++        "max_tokens": max_tokens,
++    }
++    if json_mode:
++        body["response_format"] = {"type": "json_object"}
++    request = urllib.request.Request(
++        API_URL,
++        data=json.dumps(body).encode("utf-8"),
++        headers={
++            "Authorization": f"Bearer {settings.GROQ_API_KEY}",
++            "Content-Type": "application/json",
++            "User-Agent": "bis-project/1.0",  # default urllib UA is blocked by Cloudflare
++        },
++        method="POST",
++    )
++    try:
++        with urllib.request.urlopen(request, timeout=30) as response:
++            data = json.load(response)
++        return data["choices"][0]["message"]["content"]
++    except urllib.error.HTTPError as exc:
++        raise AIError(f"AI provider error {exc.code}.") from exc
++    except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as exc:
++        raise AIError("The AI service is unavailable right now.") from exc
++
++
++def generate_questions(topic: str, difficulty: str, count: int = 5) -> list[dict]:
++    """Return a list of {"text": str, "options": [str x4], "correct": int}."""
++    system = (
++        "You write multiple-choice test questions for teachers. "
++        "Reply with a JSON object only."
++    )
++    prompt = (
++        f"Topic: {topic}\nDifficulty: {difficulty}\nNumber of questions: {count}\n"
++        'Return: {"questions": [{"text": "...", "options": ["a","b","c","d"], '
++        '"correct": 0}]}\n'
++        "Rules: exactly 4 options per question; 'correct' is the 0-based index of the "
++        "single right option; options must be plausible; write in the same language as the topic."
++    )
++    try:
++        raw = json.loads(_chat(system, prompt, json_mode=True, max_tokens=3000))
++    except ValueError as exc:
++        raise AIError("The AI returned an unreadable answer. Try again.") from exc
++
++    clean = []
++    for item in raw.get("questions", []):
++        try:
++            text = str(item["text"]).strip()
++            options = [str(o).strip() for o in item["options"]]
++            correct = int(item["correct"])
++        except (KeyError, TypeError, ValueError):
++            continue
++        if text and len(options) == 4 and all(options) and 0 <= correct < 4:
++            clean.append({"text": text, "options": options, "correct": correct})
++    if not clean:
++        raise AIError("The AI did not produce valid questions. Try again.")
++    return clean[:count]
++
++
++def teacher_advice(stats: dict) -> str:
++    system = (
++        "You are an assistant for a teacher. Using ONLY the statistics provided, "
++        "give 3-5 short, concrete, actionable recommendations as a bullet list. "
++        "Do not invent numbers. Answer in the language of the test title."
++    )
++    return _chat(system, json.dumps(stats, ensure_ascii=False), max_tokens=700).strip()
+diff --git a/online_testing_sys/urls.py b/online_testing_sys/urls.py
+index 24edb416..58750caf 100644
+--- a/online_testing_sys/urls.py
++++ b/online_testing_sys/urls.py
+@@ -22,6 +22,8 @@ from .views import (
+     SubmitAttemptView,
+     MyAttemptsView,
+     TeacherTestResultsView,
++    AIGenerateQuestionsView,
++    TeacherAdviceView,
+ )
+ 
+ urlpatterns = [
+@@ -94,4 +96,8 @@ urlpatterns = [
+         TeacherTestResultsView.as_view(),
+         name="teacher-test-results",
+     ),
++
++    # AI for teachers
++    path("ai/generate-questions/", AIGenerateQuestionsView.as_view(), name="ai-generate-questions"),
++    path("tests/<int:test_id>/advice/", TeacherAdviceView.as_view(), name="teacher-advice"),
+ ]
+diff --git a/online_testing_sys/views.py b/online_testing_sys/views.py
+index 5eae2c62..2c0fb730 100644
+--- a/online_testing_sys/views.py
++++ b/online_testing_sys/views.py
+@@ -1,6 +1,7 @@
+ 
+ from django.shortcuts import get_object_or_404
+ from django.db import transaction
++from django.db.models import Avg, Count, Q
+ 
+ from rest_framework import generics, status
+ from rest_framework.views import APIView
+@@ -18,6 +19,7 @@ from datetime import timedelta
+ from django.utils import timezone
+ import logging
+ from .achievements import get_student_achievements
++from .ai_service import AIError, generate_questions, teacher_advice
+ from .serializers import UserSerializer
+ from .serializers import (
+     RegistrationSerializer,
+@@ -706,3 +708,70 @@ class TeacherTestResultsView(generics.ListAPIView):
+             test=test,
+             status=TestAttempt.Status.SUBMITTED,
+         ).select_related("student", "test")
++
++
++# ---------- AI helpers for teachers ----------
++
++class AIGenerateQuestionsView(APIView):
++    permission_classes = [IsAuthenticated, IsTeacher]
++
++    def post(self, request):
++        topic = str(request.data.get("topic", "")).strip()
++        difficulty = request.data.get("difficulty", "intermediate")
++        if difficulty not in Test.Difficulty.values:
++            difficulty = Test.Difficulty.INTERMEDIATE
++        try:
++            count = max(1, min(int(request.data.get("count", 5)), 10))
++        except (TypeError, ValueError):
++            count = 5
++        if len(topic) < 3:
++            return Response({"detail": "Enter a topic (at least 3 characters)."}, status=400)
++        try:
++            return Response({"questions": generate_questions(topic[:200], difficulty, count)})
++        except AIError as exc:
++            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
++
++
++class TeacherAdviceView(APIView):
++    permission_classes = [IsAuthenticated, IsTeacher]
++
++    def get(self, request, test_id):
++        test = get_object_or_404(Test, test_id=test_id, created_by=request.user)
++        attempts = test.attempts.filter(status=TestAttempt.Status.SUBMITTED)
++        attempts_count = attempts.count()
++        if attempts_count < 2:
++            return Response(
++                {"detail": "Not enough data yet: at least 2 submitted attempts are needed."},
++                status=400,
++            )
++        scores = [float(score) for score in attempts.values_list("score", flat=True)]
++        per_question = (
++            StudentAnswer.objects.filter(attempt__in=attempts)
++            .values("question_id", "question__question_text")
++            .annotate(total=Count("pk"), wrong=Count("pk", filter=Q(is_correct=False)))
++        )
++        question_stats = sorted(
++            (
++                {
++                    "question": row["question__question_text"][:120],
++                    "answered": row["total"],
++                    "wrong_percent": round(100 * row["wrong"] / row["total"]) if row["total"] else 0,
++                }
++                for row in per_question
++            ),
++            key=lambda item: -item["wrong_percent"],
++        )
++        stats = {
++            "test_title": test.title,
++            "declared_difficulty": test.difficulty,
++            "questions_in_test": test.questions.count(),
++            "submitted_attempts": attempts_count,
++            "average_score_percent": round(sum(scores) / len(scores), 1),
++            "min_score": min(scores),
++            "max_score": max(scores),
++            "hardest_questions": question_stats[:5],
++        }
++        try:
++            return Response({"advice": teacher_advice(stats), "stats": stats})
++        except AIError as exc:
++            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)

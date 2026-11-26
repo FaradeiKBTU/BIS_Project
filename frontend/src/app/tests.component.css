@@ -168,3 +168,5 @@
     min-height: 230px;
   }
 }
+
+.ai-advice { white-space: pre-wrap; margin-top: 12px; padding: 12px; border-radius: 10px; background: rgba(0,0,0,.05); font-size: .9rem; }
