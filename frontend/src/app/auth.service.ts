@@ -89,6 +89,13 @@ export interface AttemptDetail extends Attempt {
     answers: Record<number, SavedAnswer | undefined>;
 }
 
+export interface GeneratedQuestion {
+    question_type: 'multiple_choice' | 'text';
+    text: string;
+    options: string[];
+    correct: number;
+}
+
 export interface StudyMaterial {
     id: number;
     title: string;
@@ -174,11 +181,21 @@ export class AuthService {
     submitLevelAssessment(attemptId: number, answers: Array<{ question_id: number; option_id: number }>): Observable<{ score: number; total: number; level: 'beginner' | 'intermediate' | 'advanced'; level_label: string }> {
         return this.http.post<{ score: number; total: number; level: 'beginner' | 'intermediate' | 'advanced'; level_label: string }>('/api/level-assessment/', { attempt_id: attemptId, answers }, { headers: this.headers() });
     }
-    aiGenerateQuestions(topic: string, difficulty: string, count: number): Observable<{ questions: { text: string; options: string[]; correct: number }[] }> {
-        return this.http.post<{ questions: { text: string; options: string[]; correct: number }[] }>('/api/ai/generate-questions/', { topic, difficulty, count }, { headers: this.headers() });
+    readonly aiLanguages = ['English', 'Russian', 'Kazakh', 'German', 'French', 'Spanish', 'Turkish'];
+    get aiLanguage(): string {
+        try { return localStorage.getItem('bis.aiLanguage') || 'English'; } catch { return 'English'; }
+    }
+    set aiLanguage(value: string) {
+        try { localStorage.setItem('bis.aiLanguage', value); } catch { /* storage unavailable */ }
+    }
+    aiGenerateQuestions(topic: string, difficulty: string, mcCount: number, openCount = 0): Observable<{ questions: GeneratedQuestion[] }> {
+        return this.http.post<{ questions: GeneratedQuestion[] }>('/api/ai/generate-questions/', { topic, difficulty, mc_count: mcCount, open_count: openCount, language: this.aiLanguage }, { headers: this.headers() });
+    }
+    aiGenerateFromMaterial(materialId: number, difficulty: string, mcCount: number, openCount = 0): Observable<{ questions: GeneratedQuestion[]; material: string }> {
+        return this.http.post<{ questions: GeneratedQuestion[]; material: string }>(`/api/materials/${materialId}/generate-questions/`, { difficulty, mc_count: mcCount, open_count: openCount, language: this.aiLanguage }, { headers: this.headers() });
     }
     aiTeacherAdvice(testId: number): Observable<{ advice: string }> {
-        return this.http.get<{ advice: string }>(`/api/tests/${testId}/advice/`, { headers: this.headers() });
+        return this.http.get<{ advice: string }>(`/api/tests/${testId}/advice/`, { headers: this.headers(), params: { language: this.aiLanguage } });
     }
     tests(): Observable<TestItem[]> { return this.http.get<TestItem[]>('/api/tests/', { headers: this.headers() }); }
     test(id: number): Observable<TestItem> { return this.http.get<TestItem>(`/api/tests/${id}/`, { headers: this.headers() }); }

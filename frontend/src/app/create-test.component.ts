@@ -1,7 +1,7 @@
 import { Component, inject, OnInit } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { AuthService, Question, TestInput, TestItem } from './auth.service';
+import { AuthService, GeneratedQuestion, Question, StudyMaterial, TestInput, TestItem } from './auth.service';
 
 @Component({
     selector: 'app-create-test',
@@ -12,9 +12,10 @@ import { AuthService, Question, TestInput, TestItem } from './auth.service';
 })
 export class CreateTestComponent implements OnInit {
     private readonly builder = inject(FormBuilder).nonNullable;
-    private readonly auth = inject(AuthService);
+    readonly auth = inject(AuthService);
     private readonly router = inject(Router);
-    readonly testId = Number(inject(ActivatedRoute).snapshot.paramMap.get('testId'));
+    private readonly route = inject(ActivatedRoute);
+    readonly testId = Number(this.route.snapshot.paramMap.get('testId'));
     readonly form = this.builder.group({
         title: ['', [Validators.required, Validators.maxLength(150)]],
         description: [''],
@@ -31,8 +32,21 @@ export class CreateTestComponent implements OnInit {
     error = '';
     aiTopic = '';
     aiCount = 5;
+    aiOpenCount = 0;
     aiLoading = false;
     aiError = '';
+    materials: StudyMaterial[] = [];
+    aiMaterialId = 0;
+
+    private aiCountsValid(): boolean {
+        const mc = Number(this.aiCount) || 0;
+        const open = Number(this.aiOpenCount) || 0;
+        if (mc < 0 || open < 0 || mc > 10 || open > 5 || mc + open < 1) {
+            this.aiError = 'Choose 1-10 multiple-choice and 0-5 open questions (at least one in total).';
+            return false;
+        }
+        return true;
+    }
 
     generateWithAi(): void {
         if (this.loading || this.saving || this.aiLoading) return;
@@ -41,37 +55,65 @@ export class CreateTestComponent implements OnInit {
             this.aiError = 'Enter a topic of at least 3 characters.';
             return;
         }
+        if (!this.aiCountsValid()) return;
         this.aiLoading = true;
         this.aiError = '';
-        this.auth.aiGenerateQuestions(topic, this.form.controls.difficulty.value, this.aiCount).subscribe({
-            next: ({ questions }) => {
-                const starter = this.questions.at(0);
-                const emptyStarter = this.questions.length === 1
-                    && starter.controls.question_type.value === 'multiple_choice'
-                    && !starter.controls.text.value.trim()
-                    && starter.controls.options.controls.every((option) => !option.value.trim());
-                if (emptyStarter && questions.length) this.questions.clear();
-                for (const generated of questions) {
-                    const group = this.createQuestion();
-                    group.controls.text.setValue(generated.text);
-                    group.controls.correct.setValue(generated.correct);
-                    group.controls.options.clear();
-                    for (const option of generated.options) {
-                        group.controls.options.push(this.createOption(option));
-                    }
-                    this.questions.push(group);
-                }
-                if (!this.form.controls.title.value) this.form.controls.title.setValue(topic);
-                this.aiLoading = false;
-            },
-            error: (response) => {
-                this.aiError = response.error?.detail || 'AI generation failed. Please try again.';
-                this.aiLoading = false;
-            },
+        this.auth.aiGenerateQuestions(topic, this.form.controls.difficulty.value, Number(this.aiCount) || 0, Number(this.aiOpenCount) || 0).subscribe({
+            next: ({ questions }) => this.applyGenerated(questions, topic),
+            error: (response) => this.failAi(response),
         });
     }
 
+    generateFromMaterial(): void {
+        if (this.loading || this.saving || this.aiLoading) return;
+        if (!this.aiMaterialId) {
+            this.aiError = 'Choose an uploaded material first.';
+            return;
+        }
+        if (!this.aiCountsValid()) return;
+        this.aiLoading = true;
+        this.aiError = '';
+        this.auth.aiGenerateFromMaterial(this.aiMaterialId, this.form.controls.difficulty.value, Number(this.aiCount) || 0, Number(this.aiOpenCount) || 0).subscribe({
+            next: ({ questions, material }) => this.applyGenerated(questions, material),
+            error: (response) => this.failAi(response),
+        });
+    }
+
+    private failAi(response: { error?: { detail?: string } }): void {
+        this.aiError = response.error?.detail || 'AI generation failed. Please try again.';
+        this.aiLoading = false;
+    }
+
+    private applyGenerated(questions: GeneratedQuestion[], titleFallback: string): void {
+        const starter = this.questions.at(0);
+        const emptyStarter = this.questions.length === 1
+            && starter.controls.question_type.value === 'multiple_choice'
+            && !starter.controls.text.value.trim()
+            && starter.controls.options.controls.every((option) => !option.value.trim());
+        if (emptyStarter && questions.length) this.questions.clear();
+        for (const generated of questions) {
+            const group = this.createQuestion();
+            group.controls.text.setValue(generated.text);
+            if (generated.question_type === 'text') {
+                group.controls.question_type.setValue('text');
+                group.controls.options.disable();
+            } else {
+                group.controls.correct.setValue(generated.correct);
+                group.controls.options.clear();
+                for (const option of generated.options) {
+                    group.controls.options.push(this.createOption(option));
+                }
+            }
+            this.questions.push(group);
+        }
+        if (!this.form.controls.title.value) this.form.controls.title.setValue(titleFallback.slice(0, 150));
+        this.aiLoading = false;
+    }
+
     ngOnInit(): void {
+        // Opened from the Materials page: preselect that material.
+        this.aiMaterialId = Number(this.route.snapshot.queryParamMap.get('material')) || 0;
+        this.auth.materials().subscribe({ next: (materials) => this.materials = materials, error: () => { } });
         if (!this.testId) return;
         this.auth.test(this.testId).subscribe({
             next: (test) => {

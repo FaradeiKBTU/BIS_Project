@@ -1,13 +1,14 @@
 import { DatePipe } from '@angular/common';
 import { Component, inject, OnInit } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { AuthService, StudyMaterial } from './auth.service';
 
 @Component({
     selector: 'app-materials',
     standalone: true,
-    imports: [DatePipe, ReactiveFormsModule],
+    imports: [DatePipe, ReactiveFormsModule, RouterLink],
     templateUrl: './materials.component.html',
     styleUrl: './learning-records.css',
 })

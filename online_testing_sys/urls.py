@@ -24,6 +24,7 @@ from .views import (
     MyAttemptsView,
     TeacherTestResultsView,
     AIGenerateQuestionsView,
+    AIGenerateFromMaterialView,
     TeacherAdviceView,
     AttemptReviewView,
     GradeAnswerView,
@@ -108,6 +109,7 @@ urlpatterns = [
     ),
 
     # AI for teachers
+    path("materials/<int:material_id>/generate-questions/", AIGenerateFromMaterialView.as_view(), name="ai-generate-from-material"),
     path("ai/generate-questions/", AIGenerateQuestionsView.as_view(), name="ai-generate-questions"),
     path("tests/<int:test_id>/advice/", TeacherAdviceView.as_view(), name="teacher-advice"),
 ]

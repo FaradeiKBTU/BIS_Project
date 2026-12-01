@@ -220,3 +220,6 @@
 .ai-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .ai-row input:first-child { flex: 1 1 260px; min-width: 0; }
 .ai-count { width: 70px; }
+
+.ai-num { display: flex; align-items: center; gap: 6px; font-size: .85rem; }
+.ai-row select { flex: 1 1 260px; }

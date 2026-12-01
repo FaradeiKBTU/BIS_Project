@@ -82,13 +82,34 @@
           <strong>✨ Generate questions with AI</strong>
           <div class="ai-row">
             <input [value]="aiTopic" (input)="aiTopic = $any($event.target).value" placeholder="Topic, e.g. Past Simple vs Present Perfect">
-            <input type="number" min="1" max="10" [value]="aiCount" (input)="aiCount = +$any($event.target).value" class="ai-count">
+            <label class="ai-num">Multiple choice <input type="number" min="0" max="10" [value]="aiCount" (input)="aiCount = +$any($event.target).value" class="ai-count"></label>
+            <label class="ai-num">Open <input type="number" min="0" max="5" [value]="aiOpenCount" (input)="aiOpenCount = +$any($event.target).value" class="ai-count"></label>
             <button type="button" class="button button-dark" (click)="generateWithAi()" [disabled]="aiLoading">
-              {{ aiLoading ? 'Generating…' : 'Generate' }}
+              {{ aiLoading ? 'Generating…' : 'From topic' }}
+            </button>
+          </div>
+          <div class="ai-row">
+            <label class="ai-num">Language
+              <select (change)="auth.aiLanguage = $any($event.target).value">
+                @for (language of auth.aiLanguages; track language) {
+                <option [value]="language" [selected]="language === auth.aiLanguage">{{ language }}</option>
+                }
+              </select>
+            </label>
+          </div>
+          <div class="ai-row">
+            <select (change)="aiMaterialId = +$any($event.target).value">
+              <option value="0">…or generate from an uploaded material</option>
+              @for (material of materials; track material.id) {
+              <option [value]="material.id" [selected]="material.id === aiMaterialId">{{ material.title }} ({{ material.original_name }})</option>
+              }
+            </select>
+            <button type="button" class="button button-dark" (click)="generateFromMaterial()" [disabled]="aiLoading || !aiMaterialId">
+              {{ aiLoading ? 'Generating…' : 'From material' }}
             </button>
           </div>
           @if (aiError) { <div class="notice">{{ aiError }}</div> }
-          <small>Uses the difficulty chosen above. Review and edit the questions before publishing.</small>
+          <small>Uses the difficulty chosen above. Open questions are graded by you in the attempt review. Always review and edit before publishing.</small>
         </div>
         <div formArrayName="questions" class="create-question-list">
           @for (group of questions.controls; track group; let i = $index) {

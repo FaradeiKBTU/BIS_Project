@@ -12,9 +12,18 @@
       </p>
     </div>
     @if (isTeacher) {
-    <a class="button button-dark" routerLink="/teacher/tests/create">
-      Create a test<span>↗</span>
-    </a>
+    <div class="ai-lang">
+      <label>AI language
+        <select (change)="auth.aiLanguage = $any($event.target).value">
+          @for (language of auth.aiLanguages; track language) {
+          <option [value]="language" [selected]="language === auth.aiLanguage">{{ language }}</option>
+          }
+        </select>
+      </label>
+      <a class="button button-dark" routerLink="/teacher/tests/create">
+        Create a test<span>↗</span>
+      </a>
+    </div>
     }
   </div>
   @if (!isTeacher) {

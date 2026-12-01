@@ -27,9 +27,16 @@
           @if (material.description) { <p class="record-answer">{{ material.description }}</p> }
           <p>{{ material.original_name }} &middot; {{ material.uploaded_by }} &middot; {{ material.uploaded_at | date:'mediumDate' }}</p>
         </div>
-        <button class="button button-dark" [disabled]="downloading !== null" (click)="download(material)">
-          {{ downloading === material.id ? 'Downloading...' : 'Download' }}
-        </button>
+        <div class="material-actions">
+          @if (teacher) {
+          <a class="button button-dark" routerLink="/teacher/tests/create" [queryParams]="{ material: material.id }">
+            ✨ Generate test with AI
+          </a>
+          }
+          <button class="button button-dark" [disabled]="downloading !== null" (click)="download(material)">
+            {{ downloading === material.id ? 'Downloading...' : 'Download' }}
+          </button>
+        </div>
       </article>
     }
   </div>

@@ -171,3 +171,6 @@
 
 .ai-advice { white-space: pre-wrap; margin-top: 12px; padding: 12px; border-radius: 10px; background: rgba(0,0,0,.05); font-size: .9rem; }
 .test-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+
+.ai-lang { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.ai-lang label { display: flex; align-items: center; gap: 6px; font-size: .85rem; }

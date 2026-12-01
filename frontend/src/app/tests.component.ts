@@ -9,7 +9,7 @@ import { AuthService, Attempt, TestItem } from './auth.service';
     styleUrl: './tests.component.css',
 })
 export class TestsComponent implements OnInit {
-    private readonly auth = inject(AuthService);
+    readonly auth = inject(AuthService);
     readonly isTeacher = this.auth.user?.role === 'teacher';
     tests: TestItem[] = [];
     attempts: Attempt[] = [];

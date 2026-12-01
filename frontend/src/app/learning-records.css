@@ -33,3 +33,5 @@
   font: inherit;
 }
 .record-form .button { justify-self: start; }
+
+.material-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

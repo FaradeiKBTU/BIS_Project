@@ -24,7 +24,8 @@ from django.utils import timezone
 import logging
 from .attempts import public_questions, snapshot_questions, update_score
 from .achievements import get_student_achievements
-from .ai_service import AIError, generate_questions, teacher_advice
+from .ai_service import AIError, generate_mixed_questions, normalize_language, teacher_advice
+from .materials_text import ExtractError, extract_text
 from .serializers import UserSerializer
 from .serializers import (
     RegistrationSerializer,
@@ -811,22 +812,62 @@ class StudyMaterialDownloadView(APIView):
 
 # ---------- AI helpers for teachers ----------
 
+def _question_counts(data):
+    """Read mc_count / open_count (also accepts legacy `count`). Returns (mc, open) or None."""
+    try:
+        mc = int(data.get("mc_count", data.get("count", 5)))
+        open_ = int(data.get("open_count", 0))
+    except (TypeError, ValueError):
+        return None
+    mc, open_ = max(0, min(mc, 10)), max(0, min(open_, 5))
+    return (mc, open_) if mc + open_ >= 1 else None
+
+
+def _difficulty(data):
+    value = data.get("difficulty", "intermediate")
+    return value if value in Test.Difficulty.values else Test.Difficulty.INTERMEDIATE
+
+
 class AIGenerateQuestionsView(APIView):
+    """Teacher: generate multiple-choice and/or open questions from a topic."""
     permission_classes = [IsAuthenticated, IsTeacher]
 
     def post(self, request):
         topic = str(request.data.get("topic", "")).strip()
-        difficulty = request.data.get("difficulty", "intermediate")
-        if difficulty not in Test.Difficulty.values:
-            difficulty = Test.Difficulty.INTERMEDIATE
-        try:
-            count = max(1, min(int(request.data.get("count", 5)), 10))
-        except (TypeError, ValueError):
-            count = 5
+        counts = _question_counts(request.data)
         if len(topic) < 3:
             return Response({"detail": "Enter a topic (at least 3 characters)."}, status=400)
+        if not counts:
+            return Response({"detail": "Ask for at least one question."}, status=400)
         try:
-            return Response({"questions": generate_questions(topic[:200], difficulty, count)})
+            questions = generate_mixed_questions(
+                source=topic[:200], from_material=False, difficulty=_difficulty(request.data),
+                mc_count=counts[0], open_count=counts[1],
+                language=normalize_language(request.data.get("language")))
+            return Response({"questions": questions})
+        except AIError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+
+
+class AIGenerateFromMaterialView(APIView):
+    """Teacher: generate questions from an uploaded document (pdf/docx/pptx/txt)."""
+    permission_classes = [IsAuthenticated, IsTeacher]
+
+    def post(self, request, material_id):
+        material = get_object_or_404(StudyMaterial, pk=material_id)
+        counts = _question_counts(request.data)
+        if not counts:
+            return Response({"detail": "Ask for at least one question."}, status=400)
+        try:
+            text = extract_text(material)
+        except ExtractError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        try:
+            questions = generate_mixed_questions(
+                source=text, from_material=True, difficulty=_difficulty(request.data),
+                mc_count=counts[0], open_count=counts[1],
+                language=normalize_language(request.data.get("language")))
+            return Response({"questions": questions, "material": material.title})
         except AIError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
@@ -871,6 +912,6 @@ class TeacherAdviceView(APIView):
             "hardest_questions": question_stats[:5],
         }
         try:
-            return Response({"advice": teacher_advice(stats), "stats": stats})
+            return Response({"advice": teacher_advice(stats, normalize_language(request.query_params.get("language"))), "stats": stats})
         except AIError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
